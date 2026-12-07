@@ -49,29 +49,49 @@ def _footprint(cx, cy, px, py, cnet):
 
 
 def _batches(fp_net, fp_cell, rank, ncell, max_batches):
-    """Conflict-free batches of nets 0..len(rank)-1 (rank: lower first): per batch a priority independent set (a net
-    joins when it has the lowest rank in every gcell of its footprint among the nets left); at most max_batches
-    batches (the last takes the nets left). Returns per net its batch and the number of batches."""
+    """Conflict-free batches of nets 0..len(rank)-1 (rank: lower first; a permutation): per batch a priority
+    independent set (a net joins when it has the lowest rank in every gcell of its footprint among the nets left); at
+    most max_batches batches (the last takes the nets left). Returns per net its batch and the number of batches.
+    By events: per gcell its nets by rank and the first of them left (its head); a net joins when it heads all its
+    gcells, then each of them moves on to its next net (the work once per footprint entry, not once per batch)."""
     dev = rank.device
     n = len(rank)
     batch = torch.full((n,), -1, dtype=torch.long, device=dev)
-    en, ec = fp_net, fp_cell
+    if not n:
+        return batch, 0
+    inv = torch.empty_like(rank); inv[rank] = torch.arange(n, device=dev)
+    key = torch.unique(fp_cell.long() * n + rank[fp_net])          # (gcell, rank), distinct, sorted
+    cell, net = key // n, inv[key % n]
+    m = len(key)
+    first = torch.ones(m, dtype=torch.bool, device=dev)
+    first[1:] = cell[1:] != cell[:-1]
+    size = torch.bincount(net, minlength=n)
+    cnt = torch.bincount(net[first], minlength=n)                  # per net the gcells it heads
+    o = torch.argsort(net, stable=True)                            # per net its entries (positions in key)
+    ptr = torch.zeros(n + 1, dtype=torch.long, device=dev); ptr[1:] = torch.cumsum(size, 0)
     left = torch.ones(n, dtype=torch.bool, device=dev)
-    big = torch.iinfo(torch.long).max
-    nb = 0
-    while bool(left.any()):
+    nleft, nb = n, 0
+    while nleft:
         if nb == max_batches - 1:
             batch[left] = nb
             return batch, nb + 1
-        cm = torch.full((ncell,), big, dtype=torch.long, device=dev).scatter_reduce(0, ec, rank[en], 'amin')
-        bad = torch.zeros(n, dtype=torch.bool, device=dev)
-        bad[en[cm[ec] != rank[en]]] = True
-        take = left & ~bad
+        take = torch.nonzero(left & (cnt == size)).flatten()
         batch[take] = nb
-        left &= ~take
-        m = ~take[en]
-        en, ec = en[m], ec[m]
+        left[take] = False
+        nleft -= len(take)
         nb += 1
+        if not nleft:
+            break
+        ln = size[take]
+        tot = int(ln.sum())
+        if tot:
+            e = o[torch.repeat_interleave(ptr[take] - torch.cat([ln.new_zeros(1), torch.cumsum(ln, 0)[:-1]]), ln)
+                  + torch.arange(tot, device=dev)]                 # the taken nets' entries: heads all
+            nx_ = e + 1
+            ok = nx_ < m
+            nx_ = nx_[ok]
+            nx_ = nx_[~first[nx_]]                                 # (the next net of the same gcell)
+            cnt.index_add_(0, net[nx_], torch.ones_like(nx_))
     return batch, nb
 
 
@@ -138,41 +158,76 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
                                                                via_area)
     G.pres = 0.0                                    # (no negotiation term)
     sol = _Solution(N, dev)
-    st = {'alive': torch.ones(N, dtype=torch.bool, device=dev), 'by_net': None}
+    st = {'alive': torch.ones(N, dtype=torch.bool, device=dev)}
+    # T, alive and sol grow by appends (replace): buffers of doubling capacity, the arrays views of their first n;
+    # per net its alive nodes, contiguous: nstart, nlen
+    nstart, nlen = nptr[:-1].copy(), np.diff(nptr)
+    T_NP, T_T, SOL = ('net', 'x', 'y', 'fl', 'fh', 'depth', 'parent'), ('x', 'y', 'parent', 'net'), \
+        ('slo', 'shi', 'l1', 'l2', 'l3', 'typ', 'mid')
+    buf = {'n': N, 'cap': N, 'np': {k: T[k] for k in T_NP}, 't': {k: T[k + '_t'] for k in T_T},
+           'alive': st['alive'], 'sol': {k: getattr(sol, k) for k in SOL}}
+
+    def _views():
+        n = buf['n']
+        for k in T_NP:
+            T[k] = buf['np'][k][:n]
+        for k in T_T:
+            T[k + '_t'] = buf['t'][k][:n]
+        st['alive'] = buf['alive'][:n]
+        for k in SOL:
+            setattr(sol, k, buf['sol'][k][:n])
+
+    def _reserve(n1):
+        if n1 <= buf['cap']:
+            return
+        c, n = max(n1, 2 * buf['cap']), buf['n']
+        for k, v in buf['np'].items():
+            w = np.zeros(c, v.dtype); w[:n] = v[:n]; buf['np'][k] = w
+        for d_ in (buf['t'], buf['sol']):
+            for k, v in d_.items():
+                w = torch.zeros(c, dtype=v.dtype, device=dev); w[:n] = v[:n]; d_[k] = w
+        w = torch.zeros(c, dtype=torch.bool, device=dev); w[:n] = buf['alive'][:n]; buf['alive'] = w
+        buf['cap'] = c
 
     def net_nodes(sel):
         """The alive tree nodes of the nets sel, ascending."""
-        if st['by_net'] is None or st['by_net'][0] is not T['net']:
-            order = np.argsort(T['net'], kind='stable')
-            st['by_net'] = (T['net'], order, T['net'][order])
-        _, order, tn = st['by_net']
         sel = np.asarray(sel, np.int64)
-        a, b = np.searchsorted(tn, sel, 'left'), np.searchsorted(tn, sel, 'right')
-        ln = b - a
-        if not ln.sum():
+        ln = nlen[sel]
+        tot = int(ln.sum())
+        if not tot:
             return np.zeros(0, np.int64)
-        return np.sort(order[np.repeat(a - np.r_[0, np.cumsum(ln)[:-1]], ln) + np.arange(int(ln.sum()))])
+        return np.sort(np.repeat(nstart[sel] - np.r_[0, np.cumsum(ln)[:-1]], ln) + np.arange(tot))
 
     def replace(nets_, new):
         """The nets nets_ get the trees new (net, x, y, fl, fh, parent (local), depth; host arrays): their old nodes
-        die. Returns the new nodes' global indices (a tensor)."""
+        die. Returns the new nodes' global indices (a tensor, in new's order)."""
         old = net_nodes(nets_)
         old_t = _h2d(old, dev)
         st['alive'][old_t] = False
         T['net'][old] = -1
         T['net_t'][old_t] = -1
-        n0 = len(T['x'])
-        new = dict(new)
+        nlen[np.asarray(nets_, np.int64)] = 0
+        new = {k: np.asarray(v, np.int64) for k, v in new.items() if k in T_NP}
+        o = np.argsort(new['net'], kind='stable')                 # (each net's nodes contiguous)
+        inv = np.empty_like(o); inv[o] = np.arange(len(o))       # (new node i at inv[i])
+        if np.any(o != np.arange(len(o))):
+            new = {k: v[o] for k, v in new.items()}
+            new['parent'] = np.where(new['parent'] >= 0, inv[np.maximum(new['parent'], 0)], -1)
+        n0, m = buf['n'], len(new['x'])
+        _reserve(n0 + m)
         new['parent'] = np.where(new['parent'] >= 0, new['parent'] + n0, -1)
-        for k in ('net', 'x', 'y', 'fl', 'fh', 'depth', 'parent'):
-            T[k] = np.concatenate([T[k], np.asarray(new[k], np.int64)])
-        upd = _h2d(np.concatenate([new[k] for k in ('x', 'y', 'parent', 'net')]).astype(np.int64), dev).view(4, -1)
-        for k, v in zip(('x', 'y', 'parent', 'net'), upd):
-            T[k + '_t'] = torch.cat([T[k + '_t'], v])
-        m = len(new['x'])
-        st['alive'] = torch.cat([st['alive'], torch.ones(m, dtype=torch.bool, device=dev)])
-        sol.grow(len(T['x']))
-        return n0 + torch.arange(m, device=dev)
+        for k in T_NP:
+            buf['np'][k][n0:n0 + m] = new[k]
+        upd = _h2d(np.concatenate([new[k] for k in T_T]), dev).view(len(T_T), -1)
+        for k, v in zip(T_T, upd):
+            buf['t'][k][n0:n0 + m] = v
+        buf['alive'][n0:n0 + m] = True
+        buf['n'] = n0 + m
+        _views()
+        if m:
+            u, f, c = np.unique(new['net'], return_index=True, return_counts=True)
+            nstart[u] = n0 + f; nlen[u] = c
+        return n0 + _h2d(inv, dev)
 
     def route_trees(sel):
         """The nets sel on their present trees by the layer DP (L-shapes), committed."""

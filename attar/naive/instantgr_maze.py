@@ -17,7 +17,9 @@ the routes of the ones before it, as CUGR 2.0's per net updates).
 import numpy as np
 import torch
 
-from .cugr_maze import _search, _tree
+import triton
+
+from .cugr_maze import MAXRUN, _grow, _relax, _tree
 
 
 def wire_cost_view(G, slope=0.5):
@@ -32,6 +34,94 @@ def wire_cost_view(G, slope=0.5):
         lg = torch.where(cap < 1, torch.ones_like(cap), torch.sigmoid(-slope * (cap - dem)))
         out.append(G.wl + sh * lg)
     return out
+
+
+def _search(jobs, eh, ev, nx, via_cost, dev, sweeps=3, check=1, graphs=True):
+    """cugr_maze._search (the same kernels, distances and trees), its sweeps launched as a CUDA graph (graphs): a round
+    of them over all the lines of the batch (those of the nets done skip themselves) captured once per batch, replayed
+    `check` rounds between two looks at whether the last sweep changed anything (one after convergence changes
+    nothing)."""
+    nb = len(jobs)
+    i64 = lambda a: torch.as_tensor(np.asarray(a, np.int64), device=dev)  # noqa: E731
+    Ws = np.array([j[3] for j in jobs], np.int64); Hs = np.array([j[4] for j in jobs], np.int64)
+    off = np.r_[0, np.cumsum(Ws * Hs)]
+    tot = int(off[-1])
+    DH = torch.full((tot,), float('inf'), dtype=torch.float64, device=dev)
+    DV = torch.full((tot,), float('inf'), dtype=torch.float64, device=dev)
+    SRC = torch.zeros(tot, dtype=torch.int8, device=dev)
+    pins = [j[5] for j in jobs]
+    pptr = np.r_[0, np.cumsum([len(p) for p in pins])]
+    roots = off[:-1] + np.array([p[0] for p in pins], np.int64)
+    rt = i64(roots)
+    DH[rt] = 0.0; DV[rt] = 0.0; SRC[rt] = 1
+    PINS = i64(np.concatenate(pins)); PPTR = i64(pptr)
+    pdone = np.zeros(len(PINS), np.int8); pdone[pptr[:-1]] = 1
+    PDONE = torch.as_tensor(pdone, device=dev)
+    X0 = i64([j[1] for j in jobs]); Y0 = i64([j[2] for j in jobs]); WW = i64(Ws); HH = i64(Hs); OFF = i64(off)
+    ACT = torch.as_tensor((np.diff(pptr) > 1).astype(np.int32), device=dev)
+    FAIL = torch.zeros(nb, dtype=torch.int32, device=dev)
+    CHG = torch.zeros(nb, dtype=torch.int32, device=dev)
+    RN = i64(np.repeat(np.arange(nb), Hs)); RR = i64(np.concatenate([np.arange(h) for h in Hs]))
+    CN = i64(np.repeat(np.arange(nb), Ws)); CR = i64(np.concatenate([np.arange(w) for w in Ws]))
+    BW = max(16, triton.next_power_of_2(int(Ws.max()))); BH = max(16, triton.next_power_of_2(int(Hs.max())))
+    segcap = int(64 * len(PINS) + 1024)
+    SEG = torch.zeros((segcap, 5), dtype=torch.int64, device=dev)
+    NSEG = torch.zeros(1, dtype=torch.int32, device=dev)
+    RUN = torch.zeros((nb, MAXRUN, 4), dtype=torch.int64, device=dev)          # (per net, its path's runs)
+    nw = lambda b: max(1, min(8, b // 128))  # noqa: E731
+    rb = np.r_[0, np.cumsum(Hs)[:-1]]; cb = np.r_[0, np.cumsum(Ws)[:-1]]
+    RB, CB = i64(rb), i64(cb)
+    FR = torch.zeros(len(RN), dtype=torch.int8, device=dev); FC = torch.zeros(len(CN), dtype=torch.int8, device=dev)
+    r0 = np.array([p[0] for p in pins], np.int64)
+    FR[i64(rb + r0 // Ws)] = 1; FC[i64(cb + r0 % Ws)] = 1             # (the roots' row and column)
+    npin = np.diff(pptr)
+    rn, cn = np.repeat(np.arange(nb), Hs), np.repeat(np.arange(nb), Ws)
+    p2 = lambda v: np.maximum(16, 1 << np.ceil(np.log2(np.maximum(v, 1))).astype(np.int64))  # noqa: E731
+    bw, bh = p2(Ws)[rn], p2(Hs)[cn]                         # (per line its block: the length of its net's lines)
+
+    def groups(sel, blk):
+        """The lines sel by block size: [(lines, block)], one launch each (lines of a direction are independent)."""
+        return [(i64(sel[blk[sel] == b]), int(b)) for b in np.unique(blk[sel])]
+
+    def sweep_round():
+        for _ in range(sweeps):
+            CHG.zero_()
+            for QR, B in GR:
+                _relax[(len(QR),)](DH, DV, eh, QR, RN, RR, X0, Y0, WW, HH, OFF, ACT, FR, FC, CB, CHG, via_cost,
+                                   nx, HORIZ=True, BLOCK=B, num_warps=nw(B))
+            for QC, B in GC:
+                _relax[(len(QC),)](DV, DH, ev, QC, CN, CR, X0, Y0, WW, HH, OFF, ACT, FC, FR, RB, CHG, via_cost,
+                                   nx, HORIZ=False, BLOCK=B, num_warps=nw(B))
+    if graphs:                                              # all the lines in every round (the done nets' lines
+        GR = groups(np.arange(len(rn)), bw)                 # skip themselves: ACT), one graph for the batch
+        GC = groups(np.arange(len(cn)), bh)
+    na = -1
+    graph = None
+    for step in range(int(npin.max()) - 1):                # a pin per net per step (no host check of who is left)
+        if not graphs and (npin > step + 1).sum() != na:    # the lines of the nets with pins left (the others' are
+            na = (npin > step + 1).sum()                    # all inactive)
+            GR = groups(np.nonzero(npin[rn] > step + 1)[0], bw); GC = groups(np.nonzero(npin[cn] > step + 1)[0], bh)
+        first = True
+        while True:                                         # sweeps until one changes nothing
+            if graphs and graph is None and not first:      # (captured after a round that compiled the kernels)
+                graph = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(graph):
+                    sweep_round()
+            for r in range(1 if first else check):
+                if graph is not None:
+                    graph.replay()
+                else:
+                    sweep_round()
+            first = False
+            if not bool(CHG.any()):
+                break
+        _grow[(nb,)](DH, DV, SRC, eh, ev, PINS, PPTR, PDONE, X0, Y0, WW, HH, OFF, ACT, FR, FC, RB, CB, FAIL, SEG, NSEG,
+                     RUN, via_cost, nx, segcap, BW=BW, BH=BH, MAXRUN=MAXRUN, num_warps=nw(max(BW, BH)))
+    ns = int(NSEG.item())
+    if ns > segcap:
+        raise RuntimeError('instantgr maze: %d segments, more than %d' % (ns, segcap))
+    from .cugr import _d2h
+    return _d2h(SEG[:ns]), np.nonzero(FAIL.cpu().numpy())[0]
 
 
 def _lines(size, interval, offset, pins):

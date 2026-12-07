@@ -248,6 +248,68 @@ class DagTritonTest(unittest.TestCase):
             self.assertTrue(torch.equal(G.dh, G2.dh) and torch.equal(G.dv, G2.dv))
 
 
+class BatchesTest(unittest.TestCase):
+    def test_against_rounds(self):
+        """instantgr._batches (by events): the batches of the plain rounds (per round the nets that have the lowest
+        rank in every gcell of their footprint among the nets left), with and without a cap on their number."""
+        from attar.naive.instantgr import _batches
+
+        def rounds(fn, fc, rank, ncell, mb):
+            n = len(rank)
+            batch = torch.full((n,), -1, dtype=torch.long)
+            left = torch.ones(n, dtype=torch.bool)
+            nb = 0
+            while bool(left.any()):
+                if nb == mb - 1:
+                    batch[left] = nb
+                    return batch, nb + 1
+                live = left[fn]
+                cm = torch.full((ncell,), n, dtype=torch.long).scatter_reduce(0, fc[live], rank[fn[live]], 'amin')
+                bad = torch.zeros(n, dtype=torch.bool)
+                bad[fn[live & (cm[fc] != rank[fn])]] = True
+                take = left & ~bad
+                batch[take] = nb
+                left &= ~take
+                nb += 1
+            return batch, nb
+        g = torch.Generator().manual_seed(0)
+        for it in range(300):
+            n = int(torch.randint(1, 60, (1,), generator=g)); nc = int(torch.randint(1, 40, (1,), generator=g))
+            k = int(torch.randint(0, 300, (1,), generator=g))
+            fn = torch.randint(0, n, (k,), generator=g); fc = torch.randint(0, nc, (k,), generator=g)
+            rank = torch.randperm(n, generator=g)
+            mb = int(torch.randint(1, 10, (1,), generator=g)) if it % 3 == 0 else 1 << 20
+            a, b = rounds(fn, fc, rank, nc, mb), _batches(fn, fc, rank, nc, mb)
+            self.assertTrue(torch.equal(a[0], b[0]))
+            self.assertEqual(a[1], b[1])
+
+
+@unittest.skipUnless(torch.cuda.is_available() and C._TRITON_DP, 'needs CUDA and Triton')
+class MazeSearchTest(unittest.TestCase):
+    def test_graphs(self):
+        """instantgr_maze._search (its sweeps as a CUDA graph): cugr_maze._search's segments and failures."""
+        from attar.naive import cugr_maze, instantgr_maze
+        cuda = torch.device('cuda')
+        rng = np.random.default_rng(2)
+        for it in range(5):
+            nb = int(rng.integers(1, 12))
+            Ws, Hs = rng.integers(3, 30, nb), rng.integers(3, 30, nb)
+            Wm, R = int(Ws.max()), int(Hs.sum())
+            eh = torch.as_tensor(rng.random((R, Wm - 1)) * 3 + 1, device=cuda)
+            ev = torch.as_tensor(rng.random((R - 1, Wm)) * 3 + 1, device=cuda)
+            roff = np.r_[0, np.cumsum(Hs)]
+            jobs = []
+            for j in range(nb):
+                k = int(rng.integers(2, min(12, Ws[j] * Hs[j])))
+                jobs.append((j, 0, int(roff[j]), int(Ws[j]), int(Hs[j]), rng.choice(Ws[j] * Hs[j], k, replace=False)))
+            outs = []
+            for f in (cugr_maze._search, instantgr_maze._search):
+                seg, fail = f(jobs, eh, ev, Wm, 1.5, cuda)
+                outs.append((seg[np.lexsort(seg[:, ::-1].T)], fail))
+            self.assertTrue(np.array_equal(outs[0][0], outs[1][0]))
+            self.assertTrue(np.array_equal(outs[0][1], outs[1][1]))
+
+
 class ISPD24CostTest(unittest.TestCase):
     def test_costs(self):
         """InstantGR's costs: a wire's per edge (wl + the overflow cost one more wire adds) and a via's (via_cost +
