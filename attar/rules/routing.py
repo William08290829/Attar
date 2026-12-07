@@ -26,8 +26,9 @@ import re
 import numpy as np
 import torch
 
+from .. import _d2h
 from ..io import st
-from ..orient import ABCD, abcd, place_rect, place_rects
+from ..orient import ABCD, abcd, place_rects
 
 SCHEMA = 'attar-routing/0.1'
 
@@ -378,10 +379,14 @@ def capacity(d, adjustment=None, layers=None, pos=None):
     # extended), special nets; edges they cover go to 0 now, their partially blocked intervals are kept; then the
     # transition layers are halved over macros; then the intervals cost their tracks (initBlockedIntervals)
     t, _ = st.load(os.path.join(d.path, 'routing.safetensors'))
-    rects, macro_obs = _obstructions(d, t, lo, hi, horiz, pos)
-    hint, vint = _apply_obstructions(rects, h3, v3, g, horiz, pitch)
+    dev = torch.device(d.device)
+    rects, macro_obs = _obstructions(d, t, lo, hi, horiz, pos, dev)
+    if dev.type == 'cuda':
+        hint, vint = _apply_obstructions_cuda(rects, h3, v3, g, horiz, pitch, dev)
+    else:
+        hint, vint = _apply_obstructions(rects, h3, v3, g, horiz, pitch)
     _transition_layers(t, macro_obs, h3, v3, g, horiz, pitch, hi)
-    _blocked_intervals(hint, vint, h3, v3, pitch)
+    _blocked_intervals(hint, vint, h3, v3, pitch, dev)
     for l in range(lo, hi + 1):
         al = per.get(l, 0.0) if adj is None else adj
         if al == 0.0:
@@ -396,28 +401,39 @@ def capacity(d, adjustment=None, layers=None, pos=None):
     return g, h3, v3
 
 
-def _intersect(rs1, rs2, chunk=1 << 21):
-    """Every non-empty intersection of a rectangle of rs1 with one of rs2, rs1-major (as two nested loops)."""
-    if not len(rs1) or not len(rs2):
-        return []
+def _intersect(rs1, rs2, chunk=1 << 21, dev=None):
+    """Every non-empty intersection of a rectangle of rs1 with one of rs2, rs1-major (as two nested loops): (n, 4).
+    dev: a CUDA device for the pairs when they are many."""
     a = np.asarray(rs1, np.int64).reshape(-1, 4); b = np.asarray(rs2, np.int64).reshape(-1, 4)
+    if not len(a) or not len(b):
+        return np.zeros((0, 4), np.int64)
+    if dev is not None and dev.type == 'cuda' and len(a) * len(b) > (1 << 16):
+        at, bt = torch.as_tensor(a, device=dev), torch.as_tensor(b, device=dev)
+        out = []
+        step = max(1, (chunk * 8) // len(b))
+        for i in range(0, len(a), step):
+            x = at[i:i + step, None, :]
+            r = torch.cat([torch.maximum(x[..., :2], bt[None, :, :2]), torch.minimum(x[..., 2:], bt[None, :, 2:])], -1)
+            out.append(r[(r[..., 0] < r[..., 2]) & (r[..., 1] < r[..., 3])])
+        return torch.cat(out).cpu().numpy()
     out = []
     step = max(1, chunk // len(b))
     for i in range(0, len(a), step):
         x = a[i:i + step, None, :]
         r = np.concatenate([np.maximum(x[..., :2], b[None, :, :2]), np.minimum(x[..., 2:], b[None, :, 2:])], -1)
-        out += r[(r[..., 0] < r[..., 2]) & (r[..., 1] < r[..., 3])].tolist()
-    return out
+        out.append(r[(r[..., 0] < r[..., 2]) & (r[..., 1] < r[..., 3])])
+    return np.concatenate(out)
 
 
-def _obstructions(d, t, lo, hi, horiz, pos=None):
+def _obstructions(d, t, lo, hi, horiz, pos=None, dev=None):
     """GlobalRouter::findInstancesObstructions and findNetsObstructions at pos (default the design's placement):
     ((layer (n,), rect (n, 4), is_macro (n,)) int64 / bool arrays in dbu, {layer: [macro OBS rects]}), rectangles in
     instance order (each instance's shapes in master order), then the special nets. A macro's (CLASS BLOCK) OBS on a
     layer also blocks a layer between two obstructed ones where both overlap, and the routing range's end layer next to
     an obstructed one (extendObstructions); macro OBS grows across the layer's direction by the layer's spacing
     extension. Every other shape (pins, standard-cell OBS, special nets) blocks as it is. Standard cells are placed in
-    one batch; macros one by one (few)."""
+    one batch; macros one by one (few). On dev, a CUDA device, the standard cells' shapes are placed there and the
+    arrays returned are tensors on it."""
     from ..io.distill import M_BLOCK
     macro_obs = {}
     parts = []                                       # (instance rank, sequence, layer, rect, is_macro)
@@ -432,8 +448,9 @@ def _obstructions(d, t, lo, hi, horiz, pos=None):
         cells = np.nonzero((cm >= 0) & has[np.maximum(cm, 0)])[0]
         if len(cells):
             P = d.pos if pos is None else pos
-            pos = np.rint(P[torch.as_tensor(cells, device=P.device)].detach().double().cpu().numpy() * d.dbu).astype(np.int64)
-            ori = d.orient.cpu().numpy()[cells]
+            pc = P[torch.as_tensor(cells, device=P.device)].detach().double()
+            pos = np.rint(_d2h.numpy(pc) * d.dbu).astype(np.int64)
+            ori = _d2h.numpy(d.orient)[cells]
             msz = a['m_size'].astype(np.int64); mcls = a['m_class']
             o = np.argsort(rm_m, kind='stable'); rs = np.searchsorted(rm_m[o], np.arange(len(msz) + 1))
             mi_all = cm[cells]
@@ -442,7 +459,21 @@ def _obstructions(d, t, lo, hi, horiz, pos=None):
             sc = np.nonzero(~blk)[0]
             cnt = (rs[mi_all[sc] + 1] - rs[mi_all[sc]]).astype(np.int64)
             n = int(cnt.sum())
-            if n:
+            cuda = dev is not None and dev.type == 'cuda'
+            if n and cuda:
+                T = lambda x: torch.as_tensor(np.ascontiguousarray(x), device=dev)  # noqa: E731
+                ct = T(cnt)
+                own = torch.repeat_interleave(T(sc), ct)
+                seq = torch.arange(n, device=dev) - torch.repeat_interleave(torch.cumsum(ct, 0) - ct, ct)
+                k = T(o)[torch.repeat_interleave(T(rs[mi_all[sc]]), ct) + seq]
+                m4 = T(np.asarray(ABCD, np.int64))[T(ori.astype(np.int64))[own]]
+                mo = T(mi_all)[own]
+                ms = T(msz)
+                pt = torch.round(P[torch.as_tensor(cells, device=P.device)].detach().double().to(dev) * d.dbu).long()
+                rect = torch.stack(_place_rects_t(m4, ms[mo, 0], ms[mo, 1], pt[own, 0], pt[own, 1],
+                                                  T(rm_r)[k].long()), 1)
+                parts.append((own, seq, T(rm_l)[k].long(), rect, torch.zeros(n, dtype=torch.bool, device=dev)))
+            elif n:
                 own = np.repeat(sc, cnt)                                   # index into cells
                 seq = np.arange(n) - np.repeat(np.cumsum(cnt) - cnt, cnt)  # shape order within the instance
                 k = o[np.repeat(rs[mi_all[sc]], cnt) + seq]
@@ -450,61 +481,81 @@ def _obstructions(d, t, lo, hi, horiz, pos=None):
                 rect = np.stack(place_rects(A, B, C, D, msz[mi_all[own], 0], msz[mi_all[own], 1], pos[own, 0],
                                             pos[own, 1], rm_r[k].astype(np.int64)), 1)
                 parts.append((own, seq, rm_l[k].astype(np.int64), rect, np.zeros(n, bool)))
-            # macros (CLASS BLOCK): one by one
-            mrows = []
+            # macros (CLASS BLOCK): one by one (each one's shapes as arrays)
             for ci in np.nonzero(blk)[0].tolist():
-                c = cells[ci]
-                mi = cm[c]
+                mi = cm[cells[ci]]
                 A, B, C, D = ABCD[int(ori[ci])]
-                shapes = [(int(rm_l[k]), bool(rm_o[k]),
-                           list(place_rect(A, B, C, D, msz[mi][0], msz[mi][1], pos[ci, 0], pos[ci, 1],
-                                           [int(v) for v in rm_r[k]])))
-                          for k in o[rs[mi]:rs[mi + 1]]]
-                seq = 0
-                per = {}
-                for l, ob, r in shapes:
-                    if ob:
-                        per.setdefault(l, []).append(r)
-                if per:
+                kk = o[rs[mi]:rs[mi + 1]]                           # the master's shapes in order
+                sl = rm_l[kk].astype(np.int64); sob = rm_o[kk].astype(bool)
+                sr = np.stack(place_rects(A, B, C, D, int(msz[mi][0]), int(msz[mi][1]), int(pos[ci, 0]),
+                                          int(pos[ci, 1]), rm_r[kk].astype(np.int64).reshape(-1, 4)), 1)
+                blocks = []                                         # (layer, rects, is_macro_obs) in output order
+                if sob.any():
+                    ol = sl[sob]
+                    _, fi = np.unique(ol, return_index=True)
+                    per = {int(l): [sr[sob & (sl == l)]] for l in ol[np.sort(fi)]}    # (first-appearance order)
                     bottom, top = min(per), max(per)
                     if bottom - 1 == lo:
                         bottom -= 1
                     if top + 1 == hi:
                         top += 1
+                    cat = lambda l: np.concatenate(per[l]) if l in per else np.zeros((0, 4), np.int64)  # noqa: E731
                     for l in range(bottom, top + 1):         # extendObstructions / layerIsBlocked
                         extra = []
                         if l == hi and (l - 1) in per:
-                            extra = list(per[l - 1])
+                            extra = [cat(l - 1)]
                         if l == lo and (l + 1) in per:
-                            extra = list(per[l + 1])
-                        extra += _intersect(per.get(l + 1, []), per.get(l - 1, []))
+                            extra = [cat(l + 1)]
+                        extra.append(_intersect(cat(l + 1), cat(l - 1), dev=dev))
+                        extra = [x for x in extra if len(x)]
                         if extra:
                             per.setdefault(l, []).extend(extra)
-                    for l, rs_ in per.items():
+                    for l in per:
                         e = int(ext[l])
-                        for r in rs_:
-                            r = [r[0], r[1] - e, r[2], r[3] + e] if horiz[l] else [r[0] - e, r[1], r[2] + e, r[3]]
-                            macro_obs.setdefault(l, []).append(r)
-                            mrows.append((ci, seq, l, *r, True)); seq += 1
-                    shapes = [(l, ob, r) for l, ob, r in shapes if not ob]
-                for l, _ob, r in shapes:
-                    mrows.append((ci, seq, l, *r, False)); seq += 1
-            if mrows:
-                m = np.array([x[:7] for x in mrows], np.int64).reshape(-1, 7)
-                parts.append((m[:, 0], m[:, 1], m[:, 2], m[:, 3:7], np.array([x[7] for x in mrows], bool)))
+                        r = cat(l).copy()
+                        if horiz[l]:
+                            r[:, 1] -= e; r[:, 3] += e
+                        else:
+                            r[:, 0] -= e; r[:, 2] += e
+                        macro_obs.setdefault(l, []).append(r)
+                        blocks.append((l, r, True))
+                    sl, sr = sl[~sob], sr[~sob]
+                if len(sl):
+                    blocks.append((sl, sr, False))
+                for l, r, mac in blocks:
+                    n = len(r)
+                    parts.append((np.full(n, ci, np.int64), np.zeros(n, np.int64), np.full(n, l, np.int64)
+                                  if np.ndim(l) == 0 else l, r, np.full(n, mac)))
+    if parts and dev is not None and dev.type == 'cuda':
+        T = lambda x: torch.as_tensor(np.ascontiguousarray(x), device=dev)  # noqa: E731
+        tp = [p for p in parts if torch.is_tensor(p[0])]; hp = [p for p in parts if not torch.is_tensor(p[0])]
+
+        def cat(i):
+            return torch.cat([p[i] for p in tp] + ([T(np.concatenate([p[i] for p in hp]))] if hp else []))
+        o = torch.sort(cat(0), stable=True).indices if len(parts) > 1 else None
+        L, R, MAC = (cat(i) if o is None else cat(i)[o] for i in (2, 3, 4))
+        keep = (t['sn_layer'] >= lo) & (t['sn_layer'] <= hi)
+        L = torch.cat([L, T(t['sn_layer'][keep].astype(np.int64))])
+        R = torch.cat([R, T(t['sn_rect'][keep].astype(np.int64).reshape(-1, 4))])
+        MAC = torch.cat([MAC, torch.zeros(int(keep.sum()), dtype=torch.bool, device=dev)])
+        return (L, R, MAC), {l: np.concatenate(v) for l, v in macro_obs.items()}
     if parts:
-        rank = np.concatenate([p[0] for p in parts]); seq = np.concatenate([p[1] for p in parts])
-        o = np.lexsort((seq, rank))
-        L = np.concatenate([p[2] for p in parts])[o]
-        R = np.concatenate([p[3] for p in parts])[o]
-        MAC = np.concatenate([p[4] for p in parts])[o]
+        # instance order, each instance's shapes in sequence: every part lists its instances ascending, each one's
+        # shapes in sequence (one part has an instance's every shape), so a stable sort on the instance alone does
+        if len(parts) == 1:
+            L, R, MAC = parts[0][2], parts[0][3], parts[0][4]
+        else:
+            o = np.argsort(np.concatenate([p[0] for p in parts]), kind='stable')
+            L = np.concatenate([p[2] for p in parts])[o]
+            R = np.concatenate([p[3] for p in parts])[o]
+            MAC = np.concatenate([p[4] for p in parts])[o]
     else:
         L, R, MAC = np.zeros(0, np.int64), np.zeros((0, 4), np.int64), np.zeros(0, bool)
     keep = (t['sn_layer'] >= lo) & (t['sn_layer'] <= hi)
     L = np.concatenate([L, t['sn_layer'][keep].astype(np.int64)])
     R = np.concatenate([R, t['sn_rect'][keep].astype(np.int64).reshape(-1, 4)])
     MAC = np.concatenate([MAC, np.zeros(int(keep.sum()), bool)])
-    return (L, R, MAC), macro_obs
+    return (L, R, MAC), {l: np.concatenate(v) for l, v in macro_obs.items()}
 
 
 def _apply_obstructions(rects, h3, v3, g, horiz, pitch):
@@ -592,6 +643,138 @@ def _apply_obstructions(rects, h3, v3, g, horiz, pitch):
     return _expand_all(L, vert, fx, fy, lastx, lasty, hx_end, vy_end, fs, fe, ls, le, nx, ny)
 
 
+def _place_rects_t(m4, w, h, x, y, r):
+    """orient.place_rects in torch: m4 (n, 4) the (A, B, C, D) per rectangle."""
+    A, B, C, D = m4[:, 0], m4[:, 1], m4[:, 2], m4[:, 3]
+    ox = x - torch.clamp(A * w + B * h, max=0); oy = y - torch.clamp(C * w + D * h, max=0)
+    xa, xb = A * r[:, 0] + B * r[:, 1], A * r[:, 2] + B * r[:, 3]
+    ya, yb = C * r[:, 0] + D * r[:, 1], C * r[:, 2] + D * r[:, 3]
+    return (torch.minimum(xa, xb) + ox, torch.minimum(ya, yb) + oy, torch.maximum(xa, xb) + ox,
+            torch.maximum(ya, yb) + oy)
+
+
+def _apply_obstructions_cuda(rects, h3, v3, g, horiz, pitch, dev):
+    """_apply_obstructions on a CUDA device (torch; the same integers): each edge's first zeroing rectangle from a
+    scatter-min of the rectangles' ranks over the edges they zero (listed in chunks), so no one-at-a-time fallback.
+    Returns the intervals as (flat edge index, start, end) tensors on dev."""
+
+    def T(a):
+        return a.to(dev) if torch.is_tensor(a) else torch.as_tensor(np.ascontiguousarray(a), device=dev)
+    L, R, MAC = (T(a) for a in rects)
+    nx, ny, tile = g['nx'], g['ny'], g['tile']
+    X0, Y0, X1, Y1 = (int(v) for v in g['die'])
+    x0, y0 = R[:, 0].clamp(min=X0), R[:, 1].clamp(min=Y0)
+    x1, y1 = R[:, 2].clamp(max=X1), R[:, 3].clamp(max=Y1)
+    ok = ~((x0 > x1) | (y0 > y1))
+    rank = torch.nonzero(ok).flatten()                      # (the rectangle's place in order: only order matters)
+    L, MAC, x0, y0, x1, y1 = L[ok], MAC[ok], x0[ok], y0[ok], x1[ok], y1[ok]
+    del R, ok
+
+    def on_grid(x, y):
+        gx, gy = torch.div(x - X0, tile, rounding_mode='floor'), torch.div(y - Y0, tile, rounding_mode='floor')
+        gx = gx - (gx >= nx).long(); gy = gy - (gy >= ny).long()
+        return gx * tile + tile // 2 + X0, gy * tile + tile // 2 + Y0
+    lx, ly = on_grid(x0, y0); ux, uy = on_grid(x1, y1)
+    t2 = tile // 2
+    fl = lambda a: torch.div(a, tile, rounding_mode='floor')  # noqa: E731
+    ft = (lx - t2, ly - t2, lx + t2, ly + t2)
+    lt2, lt3 = ux + t2, uy + t2
+    lt = (ux - t2, uy - t2, torch.where(fl(X1 - lt2) < 1, X1, lt2), torch.where(fl(Y1 - lt3) < 1, Y1, lt3))
+    fx, fy, lastx, lasty = fl(lx - X0), fl(ly - Y0), fl(ux - X0), fl(uy - Y0)
+    del lx, ly, ux, uy
+    vert = ~T(np.asarray(horiz, bool))[L]
+
+    def interval(tl_, first):
+        in_v = (x0 >= tl_[0]) & (x1 <= tl_[2]); in_h = (y0 >= tl_[1]) & (y1 <= tl_[3])
+        s_ = torch.where(vert, torch.where(in_v, x0, x0 if first else tl_[0]),
+                         torch.where(in_h, y0, y0 if first else tl_[1]))
+        e_ = torch.where(vert, torch.where(in_v, x1, tl_[2] if first else x1),
+                         torch.where(in_h, y1, tl_[3] if first else y1))
+        return s_, e_
+    fs, fe = interval(ft, True)
+    ls, le = interval(lt, False)
+    del ft, lt
+    hx_end = torch.where(~vert & (fx == lastx) & (lastx + 1 < nx), lastx + 1, lastx)
+    vy_end = torch.where(vert & (fy == lasty) & (lasty + 1 < ny), lasty + 1, lasty)
+    zeroing = torch.where(vert, (vy_end > fy) & (lastx - fx >= 2), (hx_end > fx) & (lasty - fy >= 2))
+    W, Wv = max(nx - 1, 0), max(ny - 1, 0)
+    BIG = torch.iinfo(torch.int64).max
+    mh = torch.full((max(h3.size, 1),), BIG, dtype=torch.int64, device=dev)    # per edge its first zeroing rank
+    mv_ = torch.full((max(v3.size, 1),), BIG, dtype=torch.int64, device=dev)
+    zi = torch.nonzero(zeroing).flatten()
+    zv = vert[zi]
+    zr0 = torch.where(zv, fy[zi], fy[zi] + 1); zr1 = torch.where(zv, vy_end[zi], lasty[zi])
+    zc0 = torch.where(zv, fx[zi] + 1, fx[zi]); zc1 = torch.where(zv, lastx[zi], hx_end[zi])
+    ncol = (zc1 - zc0).clamp(min=0); cnt = (zr1 - zr0).clamp(min=0) * ncol
+    cum = torch.cumsum(cnt, 0)
+    lim, a = 1 << 25, 0
+    tot = int(cum[-1]) if len(cum) else 0
+    done = 0
+    while done < tot:                                       # chunks of rectangles listing at most ~lim edges
+        b = int(torch.searchsorted(cum, done + lim, right=True))
+        b = max(b, a + 1)
+        c = cnt[a:b]
+        rep = torch.repeat_interleave(torch.arange(a, b, device=dev), c)
+        j = torch.arange(len(rep), device=dev) - torch.repeat_interleave(torch.cumsum(c, 0) - c, c)
+        nc = ncol[rep].clamp(min=1)
+        zy = zr0[rep] + torch.div(j, nc, rounding_mode='floor'); zx = zc0[rep] + j % nc
+        zl, zvv, zr = L[zi[rep]], zv[rep], rank[zi[rep]]
+        hsel = ~zvv
+        if bool(hsel.any()):
+            mh.scatter_reduce_(0, ((zl * ny + zy) * W + zx)[hsel], zr[hsel], 'amin')
+        if bool(zvv.any()):
+            mv_.scatter_reduce_(0, ((zl * Wv + zy) * nx + zx)[zvv], zr[zvv], 'amin')
+        done = int(cum[b - 1]); a = b
+    del zi, zv, zr0, zr1, zc0, zc1, ncol, cnt, cum
+    mi = torch.nonzero(MAC).flatten()
+    if len(mi):
+        mvv, ml = vert[mi], L[mi]
+        p = T(pitch)[ml]
+        h3t, v3t = T(h3).reshape(-1), T(v3).reshape(-1)
+        okh, okv = nx > 1, ny > 1
+        okm = torch.where(mvv, okv, okh)
+
+        def cap_at(y, x):
+            yc, xc = torch.where(okm, y, 0), torch.where(okm, x, 0)
+            kh = (ml * ny + yc) * W + xc.clamp(max=max(W - 1, 0))
+            kv = (ml * Wv + yc.clamp(max=max(Wv - 1, 0))) * nx + xc
+            zh = mh[kh.clamp(max=len(mh) - 1)] < rank[mi]
+            zv2 = mv_[kv.clamp(max=len(mv_) - 1)] < rank[mi]
+            hv = h3t[kh.clamp(max=max(h3.size - 1, 0))] if h3.size else torch.zeros_like(kh)
+            vv = v3t[kv.clamp(max=max(v3.size - 1, 0))] if v3.size else torch.zeros_like(kv)
+            return torch.where(okm & ~torch.where(mvv, zv2, zh), torch.where(mvv, vv, hv), 0)
+        cap_f = cap_at(torch.where(mvv, fy[mi].clamp(max=ny - 2), fy[mi]),
+                       torch.where(mvv, fx[mi], fx[mi].clamp(max=nx - 2)))
+        cap_l = cap_at(torch.where(mvv, lasty[mi].clamp(max=ny - 2), lasty[mi]),
+                       torch.where(mvv, lastx[mi], lastx[mi].clamp(max=nx - 2)))
+        pd = p.double()
+        fe[mi] = torch.where(cap_f - torch.ceil((fe[mi] - fs[mi]).abs().double() / pd) == 1, fe[mi] + p, fe[mi])
+        le[mi] = torch.where(cap_l - torch.ceil((le[mi] - ls[mi]).abs().double() / pd) == 1, le[mi] + p, le[mi])
+    if h3.size:
+        h3.reshape(-1)[(mh < BIG).cpu().numpy()] = 0
+    if v3.size:
+        v3.reshape(-1)[(mv_ < BIG).cpu().numpy()] = 0
+    return _expand_all_t(L, vert, fx, fy, lastx, lasty, hx_end, vy_end, fs, fe, ls, le, nx, ny)
+
+
+def _expand_all_t(L, vert, fx, fy, lastx, lasty, hx_end, vy_end, fs, fe, ls, le, nx, ny):
+    """_expand_all in torch."""
+    def expand(sel, a0, a1, fixed, other, s, e, s2, e2, two, flat):
+        idx = torch.nonzero(sel).flatten()
+        cnt = (a1[idx] - a0[idx]).clamp(min=0)
+        rep = torch.repeat_interleave(idx, cnt)
+        run = a0[rep] + torch.arange(len(rep), device=rep.device) - torch.repeat_interleave(torch.cumsum(cnt, 0) - cnt,
+                                                                                            cnt)
+        sec = two[rep]
+        return (torch.cat([flat(L[rep], fixed[rep], run), flat(L[rep[sec]], other[rep[sec]], run[sec])]),
+                torch.cat([s[rep], s2[rep[sec]]]), torch.cat([e[rep], e2[rep[sec]]]))
+    W = max(nx - 1, 0)
+    hint = expand(~vert, fx, hx_end, fy, lasty, fs, fe, ls, le, lasty != fy, lambda l, y, x: (l * ny + y) * W + x)
+    vint = expand(vert, fy, vy_end, fx, lastx, fs, fe, ls, le, lastx != fx,
+                  lambda l, x, y: (l * max(ny - 1, 0) + y) * nx + x)
+    return hint, vint
+
+
 def _apply_sequential(L, MAC, vert, zeroing, fx, fy, lastx, lasty, hx_end, vy_end, fs, fe, ls, le, h3, v3, nx, ny,
                       pitch):
     """_apply_obstructions' macro intervals and zeroing one rectangle at a time, in order (the reference)."""
@@ -645,7 +828,7 @@ def _transition_layers(t, macro_obs, h3, v3, g, horiz, pitch, hi):
     tile, nx, ny = g['tile'], g['nx'], g['ny']
     X0, Y0 = g['die'][0], g['die'][1]
     for l in range(1, hi + 1):
-        if not via_w[l] or via_w[l] / float(pitch[l]) <= 0.8 or not macro_obs.get(l - 1):
+        if not via_w[l] or via_w[l] / float(pitch[l]) <= 0.8 or not len(macro_obs.get(l - 1, ())):
             continue
         r = np.asarray(macro_obs[l - 1], np.int64).reshape(-1, 4)
         gx0, gy0 = (r[:, 0] - X0) // tile, (r[:, 1] - Y0) // tile          # Grid::getBlockedTiles: corner gcells
@@ -682,30 +865,56 @@ def _transition_layers(t, macro_obs, h3, v3, g, horiz, pitch, hi):
             arr[yy, xx] = np.where(c > 0, np.maximum(c // 2, 1), c)
 
 
-def _blocked_intervals(hint, vint, h3, v3, pitch):
+def _blocked_intervals(hint, vint, h3, v3, pitch, dev=None):
     """FastRouteCore::initBlockedIntervals: an edge's blocked intervals, merged, cost ceil(length / pitch) tracks.
     hint / vint: (flat edge index, start, end) arrays (see _apply_obstructions). The merged length of an edge's
-    intervals, sorted by start, is the sum of what each one adds beyond the furthest end before it."""
+    intervals, sorted by start, is the sum of what each one adds beyond the furthest end before it (on dev, a CUDA
+    device, the sort and the sums run there: the same totals)."""
     for (key, s, e), cap in ((hint, h3), (vint, v3)):
         m = e > s
         key, s, e = key[m], s[m], e[m]
         if not len(key) or not cap.size:
             continue
-        o = np.lexsort((s, key))
-        key, s, e = key[o], s[o], e[o]
-        first = np.ones(len(key), bool); first[1:] = key[1:] != key[:-1]
-        gid = np.cumsum(first) - 1
-        base = int(e.min()); span = int(e.max()) - base + 1
-        run = np.maximum.accumulate(gid * span + (e - base)) - gid * span + base   # furthest end so far, per edge
-        prev = np.empty_like(run); prev[1:] = run[:-1]
-        add = np.where(first, e - s, np.maximum(e - np.maximum(s, prev), 0))
-        starts = np.nonzero(first)[0]
-        total = np.add.reduceat(add, starts)
-        idx = np.unravel_index(key[starts], cap.shape)
+        if torch.is_tensor(key) or (dev is not None and dev.type == 'cuda'):
+            ukey, total = _merged_lengths_torch(key, s, e, dev)
+        else:
+            o = np.lexsort((s, key))
+            key, s, e = key[o], s[o], e[o]
+            first = np.ones(len(key), bool); first[1:] = key[1:] != key[:-1]
+            gid = np.cumsum(first) - 1
+            base = int(e.min()); span = int(e.max()) - base + 1
+            run = np.maximum.accumulate(gid * span + (e - base)) - gid * span + base   # furthest end so far, per edge
+            prev = np.empty_like(run); prev[1:] = run[:-1]
+            add = np.where(first, e - s, np.maximum(e - np.maximum(s, prev), 0))
+            starts = np.nonzero(first)[0]
+            total = np.add.reduceat(add, starts)
+            ukey = key[starts]
+        idx = np.unravel_index(ukey, cap.shape)
         c = cap[idx]
         pos = c > 0
         idx, c, total = tuple(i[pos] for i in idx), c[pos], total[pos]
         cap[idx] = np.maximum(c - np.ceil(total / pitch[idx[0]]).astype(np.int64), 0)
+
+
+def _merged_lengths_torch(key, s, e, dev):
+    """_blocked_intervals' merged length per edge on a CUDA device: (edge keys ascending, totals) as numpy."""
+    k = torch.as_tensor(key, device=dev); s = torch.as_tensor(s, device=dev); e = torch.as_tensor(e, device=dev)
+    smin = int(s.min()); sspan = int(s.max()) - smin + 1
+    if int(k.max()) < (1 << 62) // sspan:                       # one sort on (edge, start)
+        o = torch.sort(k * sspan + (s - smin)).indices
+    else:
+        o = torch.sort(s, stable=True).indices
+        o = o[torch.sort(k[o], stable=True).indices]
+    k, s, e = k[o], s[o], e[o]
+    first = torch.ones(len(k), dtype=torch.bool, device=dev); first[1:] = k[1:] != k[:-1]
+    gid = torch.cumsum(first, 0) - 1
+    base = int(e.min()); span = int(e.max()) - base + 1
+    run = torch.cummax(gid * span + (e - base), 0).values - gid * span + base
+    prev = torch.empty_like(run); prev[1:] = run[:-1]
+    add = torch.where(first, e - s, torch.clamp(e - torch.maximum(s, prev), min=0))
+    starts = torch.nonzero(first).flatten()
+    total = torch.zeros(len(starts), dtype=add.dtype, device=dev).index_add_(0, gid, add)
+    return k[starts].cpu().numpy(), total.cpu().numpy()
 
 
 # -- RUDY demand and overflow ------------------------------------------------------------------------------------------

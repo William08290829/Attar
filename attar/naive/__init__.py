@@ -13,6 +13,10 @@ Each engine requires facts, works on the tensors, and writes its answer back int
   detailed_place wirelength improvement of a legal placement: batched ports of OpenROAD dpo's global swap, vertical
                  swap, reordering and flips, on any device (attar/naive/dp.py)
   cts            buffered clock trees, balanced on the propagated-clock timer (attar/naive/cts.py)
+  global_route   cugr: CUGR-style 3D global routing on OpenROAD's gcell grid, capacities, pins and trees (a layer DP
+                 over L / Z paths, negotiated rip-up and reroute, a maze stage); much less overflow and fewer vias
+                 than the OpenROAD-aligned evaluation router; returns (routes, stats); d.global_route(engine='cugr')
+                 (attar/naive/cugr.py)
 """
 from .floorplan import make_die, place_io, place_macros
 from .flow import floorplan, place
@@ -20,5 +24,7 @@ from .gp import global_place
 from .lg import legalize
 from .dp import detailed_place
 from .cts import cts
+from .cugr import global_route
 
-__all__ = ['floorplan', 'make_die', 'place', 'place_io', 'place_macros', 'global_place', 'legalize', 'detailed_place', 'cts']
+__all__ = ['floorplan', 'make_die', 'place', 'place_io', 'place_macros', 'global_place', 'legalize', 'detailed_place', 'cts',
+           'global_route']

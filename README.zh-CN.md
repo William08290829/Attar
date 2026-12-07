@@ -64,7 +64,7 @@ cva6 的 WNS 由 -195 ps 改善至 -75 ps，仅需 2.2 秒。</sub>
 
 ## 内容总览
 
-<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/roadmap.svg" alt="三张卡片的路线图。数据：zoo 内 262 个设计。引擎（已完成）：芯片尺寸、区块紧密排列（packing）、宏单元布局、IO 布局、全局布局、合法化、PDN 感知优化、详细布局、时钟树综合、全局布线、增量重新布线、门尺寸调整、缓冲器插入与复制、移除缓冲器；尚未：合法化时考虑 LEF 的 edge spacing 与 row type、延迟平衡时钟树、maze 布线阶段。评估（已完成）：HPWL、Steiner 线长、合法性（标出未检查的规则）、位移、密度溢出、RUDY、全局布线溢出、pin access、setup/hold 时序、GR 寄生、增量重新计算时序、传播时钟与 CRPR、slew／电容／fanout 限制、功耗。留给你的 P&R 工具：PDN 综合、详细布线、布线 DRC、sign-off" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/roadmap.svg" alt="三张卡片的路线图。数据：zoo 内 262 个设计。引擎（已完成）：芯片尺寸、区块紧密排列（packing）、宏单元布局、IO 布局、全局布局、合法化、PDN 感知优化、详细布局、时钟树综合、全局布线（含 maze 阶段）、增量重新布线、门尺寸调整、缓冲器插入与复制、移除缓冲器；尚未：合法化时考虑 LEF 的 edge spacing 与 row type、延迟平衡时钟树。评估（已完成）：HPWL、Steiner 线长、合法性（标出未检查的规则）、位移、密度溢出、RUDY、全局布线溢出、pin access、setup/hold 时序、GR 寄生、增量重新计算时序、传播时钟与 CRPR、slew／电容／fanout 限制、功耗。留给你的 P&R 工具：PDN 综合、详细布线、布线 DRC、sign-off" width="100%"></p>
 
 所有引擎与评估器，以及它们对比 OpenROAD 与 OpenSTA 的精确度：
 [docs/features.md](https://github.com/RayChang987/Attar/blob/main/docs/features.md).

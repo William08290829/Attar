@@ -29,6 +29,7 @@ import warnings
 import numpy as np
 import torch
 
+from .. import _d2h
 from . import ir as timing_mod
 from .ir import S_NEG, T_COMB, T_FALL_EDGE, T_HOLD_F, T_HOLD_R, T_RISE_EDGE, T_SETUP_F, T_SETUP_R, T_TRISTATE
 # the timer's parts (Timer is assembled from them below); every name stays importable from here
@@ -273,7 +274,7 @@ class Timer(GraphMixin, WiresMixin, PrepareMixin, PropagateMixin):
         P = len(p_cell); self.P = P
         n_mp = len(t['mp_cap'])
         pdir = a['p_dir'].astype(np.int64) if 'p_dir' in a else np.full(P, 3)
-        p_net = d.p_net.cpu().numpy(); n_ptr = a['n_ptr'].astype(np.int64)
+        p_net = _d2h.numpy(d.p_net); n_ptr = a['n_ptr'].astype(np.int64)
         c_master = a['c_master'].astype(np.int64)
         m_ptr = a['m_pin_ptr'].astype(np.int64)
 

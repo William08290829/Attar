@@ -5,6 +5,7 @@ import re
 import numpy as np
 import torch
 
+from .. import _d2h
 from ..io.distill import D_IN, D_INOUT, D_OUT
 from . import ir as timing_mod
 from .ir import (S_NEG, S_NON, S_POS, T_CLEAR, T_COMB, T_HOLD_F, T_HOLD_R, T_PRESET, T_SETUP_F, T_SETUP_R,
@@ -372,7 +373,7 @@ class GraphMixin:
             indeg[cand] -= cnt
             cur = cand[indeg[cand] == 0]
             k += 1
-        return lev.cpu().numpy() if seen == P else None
+        return _d2h.numpy(lev) if seen == P else None
 
     @staticmethod
     def _levelize(P, fr, to, prefer=None, dev=None):

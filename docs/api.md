@@ -36,7 +36,7 @@ environment variables.
 | `pin_names(pins=None)`, `pin_index(names)`, `cell_index(names)` | names as OpenSTA prints them, and back to indices |
 | `timing(pos=None, crpr=True, routes=None)`, `timing_report(pos=None, endpoints=10, path=True)` | static timing as OpenSTA, placement parasitics or (`routes=`) global-routing parasitics; a re-time redoes only the nets that changed, and on the GPU only the timing cone they reach (bit for bit a full run). Returns a `TimingResult` (below) |
 | `gr_overflow(pos=None, adjustment=None, maps=False)` | global-routing overflow: RUDY demand against OpenROAD's gcell capacities |
-| `global_route(pos=None, verbose=True, previous=None, **kw)` | `(routes, stats)`: OpenROAD's gcell grid, pins and Steiner trees; `previous=routes` reroutes only the nets that moved ([Global routing](#global-routing)) |
+| `global_route(pos=None, verbose=True, previous=None, engine='pattern', **kw)` | `(routes, stats)`: OpenROAD's gcell grid, pins and Steiner trees; `previous=routes` reroutes only the nets that moved; `engine='cugr'`: the routing engine `attar.naive.global_route` ([Global routing](#global-routing)) |
 | `drv(pos=None)` | max slew, capacitance and fanout per pin, as OpenSTA `report_check_types` |
 | `power(pos=None)` | internal, switching and leakage power per instance, as OpenROAD `report_power` |
 | `timing_settings()`, `set_timing(**settings)`, `reset_timing()`, `ideal_clocks(clocks=None)` | edit the timing constraints in memory (the files stay), e.g. `s = d.timing_settings(); s['clocks']['clk']['period'] = 300; d.set_timing(clocks=s['clocks'])` |
@@ -85,11 +85,14 @@ batches=8, margin=10, via=2.0, pres=0.5, pres_grow=1.2, pres_max=100, hist=1.0, 
 la_iterations=10, la_chunk=10, device=None, verbose=True, previous=None, max_changed=0.3)`. `adjustment` and
 `layers` default to the design's (ORFS: its fastroute.tcl); `iterations` .. `hist` drive the negotiated rip-up;
 `la_*` the layer assignment (chunks of at most `la_chunk` gcells); `previous=` reroutes only the nets with a pin in
-another gcell or layer (a full route when more than `max_changed` of the nets changed).
+another gcell or layer (a full route when more than `max_changed` of the nets changed). It is the evaluation
+router: aligned with OpenROAD's grt so that its overflow, wirelength and slacks score a placement as OpenROAD's would.
+`engine='cugr'` runs the global routing engine `attar.naive.global_route` instead (below), to change the routes
+rather than score them; `previous=` is the evaluation router's only (a ValueError with `engine='cugr'`).
 
 Returns `(routes, stats)`. stats: `wirelength_um` (as grt reports it), `vias`, `branches`, `nets_routed`,
 `overflow_initial`, `overflow_2d`, `overflow_3d`, `iterations`, `la_rounds`, `trees_flute` (nets whose tree
-OpenROAD would rebuild with FLUTE), `incremental`, `nets_rerouted`, `tile`, `grid`, and `seconds`,
+OpenROAD would rebuild with FLUTE), `engine`, `incremental`, `nets_rerouted`, `tile`, `grid`, and `seconds`,
 `seconds_capacity`, `seconds_tree`, `seconds_2d`, `seconds_layers`.
 
 `GlobalRoutes` (`attar.route`): `seg` (S, 6: x0, y0, l0, x1, y1, l1, dbu and routing level), `seg_net`, per pin
@@ -121,12 +124,28 @@ with `route.read_shapes` + `route.pins_from_shapes` or `route.read_pin_locations
 | `detailed_place(d, ops=('gs', 'vs', 'ro', 'flip'), passes=10, tol=0.01, window=3, seed=1, pin_access=True)` | OpenROAD dpo's global swap, vertical swap, reordering and flipping, batched; stays legal and keeps pins reachable |
 | `place(d, target_density=None, gp_args=None, lg_args=None, macro_halo=0)` | `global_place` + `legalize` |
 | `cts(d, leaf_size=20, fanout=8, target_slew=None, buffers=None, balance_rounds=None, tol=2.0, min_sinks=2, max_diameter=50.0)` | buffered clock trees on the ideal clock nets, balanced on the propagated-clock timer |
+| `global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose=True, **params)` | cugr, the global routing engine: `(routes, stats)` (below) |
 | `floorplan(d, utilization=None, aspect_ratio=1.0, io_pitch=None, halo=None, packing=False, packing_args=None)` | `make_die` + `place_io` + `place_macros` |
 | `make_die(d, utilization, aspect_ratio=1.0)` | die and rows |
 | `place_io(d, pitch=None, margin=None, mode='auto')` | IO pins on the boundary (`'nets'` or `'order'`) |
 | `place_macros(d, halo=None, target_density=0.9, legalizer='auto', packing=False, packing_args=None, **gp_args)` | GP, then macros legalized by LP on their track grid; `packing=True`: B*-tree packing for block-level designs |
 
-Each engine checks its facts first and writes its answer back into the design.
+`global_route` (`d.global_route(engine='cugr')`): cugr, a CUGR / CUGR 2.0-style 3D global routing engine on the
+evaluation router's gcell grid, capacities, pins and Steiner trees: per net batch a layer DP over L / Z paths of each
+tree edge (wires and vias priced per layer), negotiated rip-up and reroute, then maze routing (new trees) for the nets
+still over capacity; it returns the state of the lowest overflow seen, as `(routes, stats)` in `d.global_route()`'s
+format (`d.timing(routes=routes)` times them). Much lower overflow and fewer vias than the evaluation router; not
+timing-driven (its detours can lengthen a critical net). Its params: `batches=256, iterations=30, rrr_batches=32,
+margin=10, zk=21, wl=1.0, via_cost=1.5, short_cost=5.0, slope=1.0, via_area=0.1, hist=0.3, pres=1.0, pres_grow=1.15,
+pres_max=1000, maze_rounds=16, maze_iterations=10, maze_margin=10, maze_grow=4, maze_batches=64, maze_patience=3,
+maze_stall=4, maze_slack=2.0, maze_time=None, alpha=None, seed=0` (see its docstring; `maze_slack` stops the maze once a
+round brings no new lowest overflow and the time since the last lowest exceeds `maze_slack` times the time to reach it,
+`maze_time` caps the maze in seconds). On a GPU its DP, costs, commits and maze run as Triton kernels; without Triton,
+or on the CPU, the same algorithm runs in torch (the maze in CPU processes). No incremental mode. stats add
+`nets_ripped`, `nets_mazed`, `maze_best`, `maze_seconds`, `tree_nodes`, `seconds_rrr`, `seconds_maze`,
+`seconds_maze_layers`, `seconds_routes`.
+
+Each engine checks its facts first and writes its answer back into the design (`global_route`: returns its routes).
 
 ## Errors
 
@@ -149,4 +168,4 @@ Each engine checks its facts first and writes its answer back into the design.
 | `attar/timing/` | `sta.py` (the `Timer`: lifecycle and runs) with its parts `graph.py`, `wires.py`, `prepare.py`, `propagate.py`, `tables.py`, `clocks.py`, `result.py` (`TimingResult`); `incremental.py`, `cpu_inc.py` (cone re-timing), `inplace.py` (netlist edits), `crpr.py`, `drv.py`, `power.py`, `dmp*.py` (delay calculation), `steiner*.py`, `grpar.py` (parasitics), `sizing.py`, `ir.py`, `library.py` (the timing fact); `csrc/` C++ |
 | `attar/route/` | `router.py` (`global_route`), `groutes.py` (`GlobalRoutes`, OpenROAD's pin model, readers) |
 | `attar/rules/` | routing capacity, rail parity, PDN blockages, pin access |
-| `attar/naive/` | engines: floorplan, GP, LG (Abacus in `csrc/`), DP, CTS |
+| `attar/naive/` | engines: floorplan, GP, LG (Abacus in `csrc/`), DP, CTS, global routing (`cugr.py`; `cugr_triton.py`, `cugr_maze.py`: its GPU kernels) |

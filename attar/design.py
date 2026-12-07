@@ -620,22 +620,17 @@ class Design:
         return self._timer.run(pos, crpr=crpr)
 
     @explain_oom('d.global_route')
-    def global_route(self, pos=None, verbose=True, method='pattern', **kw):
+    def global_route(self, pos=None, verbose=True, **kw):
         """Global routing at pos (default: the current placement) on OpenROAD's gcell grid and capacities: attar.route.
-        global_route (pattern routing with negotiated rip-up and reroute, then layer assignment), or with
-        method='instantgr' attar.route.instantgr_route (3D pattern routing with the layer assignment in a tree DP, on
-        conflict-free batches of nets, as InstantGR; no incremental mode). Returns (routes, stats):
+        global_route (pattern routing with negotiated rip-up and reroute, then layer assignment). Returns (routes, stats):
         an attar.route.GlobalRoutes (wirelength as grt reports it: routes.wirelength(stats['tile'])) and the run's
         wirelength, overflow, vias and times. Time the design on the routes with d.timing(routes=routes).
         previous=routes (routes this design got from global_route): route again only the nets with a pin in another
         gcell or on another layer, against the others' routes (incremental, as grt -incremental; not what a full
-        route would give)."""
+        route would give).
+        engine='cugr': the global routing engine attar.naive.global_route instead of the OpenROAD-aligned evaluation
+        router (CUGR-style 3D routing: much less overflow and fewer vias, routes of its own; no previous=)."""
         self.require('global_route', ignore=('placement',) if pos is not None else ())
-        if method == 'instantgr':
-            from .route import instantgr_route
-            return instantgr_route(self, pos=pos, verbose=verbose, **kw)
-        if method != 'pattern':
-            raise ValueError("global_route: method %r (one of 'pattern', 'instantgr')" % (method,))
         from .route import global_route
         return global_route(self, pos=pos, verbose=verbose, **kw)
 

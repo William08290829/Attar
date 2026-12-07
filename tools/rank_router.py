@@ -113,6 +113,7 @@ def main():
     ap.add_argument('designs', nargs='+')
     ap.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     ap.add_argument('--json')
+    ap.add_argument('--engine', default='pattern', help="'pattern' (the default: the evaluation router) or 'cugr'")
     ap.add_argument('--reroute', action='store_true')
     a = ap.parse_args()
     rows = {}
@@ -130,8 +131,8 @@ def main():
                 d.read_placement(dp)
                 hp = float(d.hpwl())
                 assert abs(hp - old['hpwl']) <= 1e-6 * old['hpwl'], (key, v, hp, old['hpwl'])   # the same placement
-                route.global_route(d, verbose=False)            # warm-up
-                rt, st = route.global_route(d, verbose=False)
+                route.global_route(d, verbose=False, engine=a.engine)    # warm-up
+                rt, st = route.global_route(d, verbose=False, engine=a.engine)
                 r = {'hpwl': hp, 'attar_wl': st['wirelength_um'], 'attar_overflow': st['overflow_3d'],
                      'attar_s': st['seconds']}
                 json.dump(r, open(cache, 'w'))
@@ -146,8 +147,8 @@ def main():
                 hp = float(d.hpwl())
                 mr = d.manifest['routing']                     # the zoo's adjustments are what OpenROAD routes with
                 assert same_adjustments(mr, layer_adjustments(d, plat))
-                route.global_route(d, verbose=False)            # warm-up
-                rt, st = route.global_route(d, verbose=False)
+                route.global_route(d, verbose=False, engine=a.engine)    # warm-up
+                rt, st = route.global_route(d, verbose=False, engine=a.engine)
                 r = {'hpwl': hp, 'attar_wl': st['wirelength_um'], 'attar_overflow': st['overflow_3d'],
                      'attar_s': st['seconds']}
                 json.dump(r, open(cache, 'w'))

@@ -44,8 +44,8 @@ against routed Innovus runs) on the same netlist and placement.
 
 The engines (`attar.naive`) are reference implementations to start from, not tuned P&R tools: die sizing, IO and
 macro placement, B*-tree packing, global placement (ePlace / DREAMPlace style), legalization (Abacus, rail and PDN
-aware), detailed placement (ports of OpenROAD dpo's passes), clock tree synthesis, global routing, gate sizing,
-buffering, cloning and debuffering ([features.md](features.md)).
+aware), detailed placement (ports of OpenROAD dpo's passes), clock tree synthesis, global routing (cugr:
+`d.global_route(engine='cugr')`), gate sizing, buffering, cloning and debuffering ([features.md](features.md)).
 
 ## How fast
 
@@ -86,8 +86,9 @@ On small designs (a few thousand cells) the GPU's fixed costs dominate: OpenSTA'
 - Timing: no generated clocks, path exceptions other than `set_max_delay -from -to`, derates, case analysis,
   clock-gating checks, or CCS / AOCV; a design that needs them says so (`TimingResult.limitations`,
   `summary()['exact']`).
-- Global routing: the pins and trees are OpenROAD's, the routing after them is not (no maze stage, no FastRoute
-  layer assignment): overflow can remain where OpenROAD has none, and up to 10% more vias. OpenROAD's pin model
+- Global routing (`d.global_route()`): the pins and trees are OpenROAD's, the routing after them is not (no maze
+  stage, no FastRoute layer assignment): overflow can remain where OpenROAD has none, and up to 10% more vias. The
+  engine `engine='cugr'` leaves far less overflow, but its routes are its own, not OpenROAD's. OpenROAD's pin model
   needs the zoo's routing fact with pin shapes (`rm_pin`); designs downloaded before it route from pin centers.
 - Placement: region and fence constraints are counted, not enforced; detailed placement has no independent-set
   matching; CTS does not balance delay to a target skew.

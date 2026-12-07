@@ -125,7 +125,8 @@ def roadmap():
              ('Placement', [('Global placer', 'done'), ('Legalizer', 'done'), ('PDN-aware refinement', 'done'),
                             ('Detailed placement', 'done'), ('Edge spacing, row types', 'next')]),
              ('Clock tree', [('Clock tree synthesis', 'done'), ('Delay-balanced trees', 'next')]),
-             ('Routing', [('Global router', 'done'), ('Incremental rerouting', 'done'), ('Maze stage', 'next')]),
+             ('Routing', [('Global router', 'done'), ('Incremental rerouting', 'done'),
+                          ('Maze stage', 'done')]),
              ('Netlist edits', [('Gate sizing', 'done'), ('Buffering and cloning', 'done'), ('Debuffering', 'done')])]
     ev = [('Wirelength', [('HPWL', 'done'), ('Steiner wirelength', 'done')]),
           ('Placement', [('Legality', 'done'), ('Unchecked rules flagged', 'done'), ('Displacement', 'done'),

@@ -13,6 +13,7 @@ import os
 
 import numpy as np
 
+from .. import _d2h
 from ..orient import ABCD, place_rect, place_rects, placed_box, rotate
 
 
@@ -296,9 +297,9 @@ def _io_shapes(d, pos):
     import gzip
     import re
     lv = {nm: i + 1 for i, nm in enumerate(d.names['layers'])}
-    cid = {_norm(nm): i for i, nm in enumerate(d.names['cells'])}
     out = {}
     if str(d.facts.get('floorplan.io', '')).startswith('naive') and d.io is not None and len(d.io):
+        cid = {_norm(nm): i for i, nm in enumerate(d.names['cells'])}
         from ..io.export import pin_shapes
         xy = np.rint((d.pos if pos is None else pos).detach().double().cpu().numpy() * d.dbu).astype(np.int64)
         for nm, (x, y, _, lay, (a, b, c, e)) in pin_shapes(d, xy, d.dbu, d.tracks()).items():
@@ -309,6 +310,7 @@ def _io_shapes(d, pos):
     cached = getattr(d, key, None)
     if cached is not None and cached[0] == len(d.names['cells']):       # (netlist edits append cells)
         return cached[1]
+    cid = {_norm(nm): i for i, nm in enumerate(d.names['cells'])}
     with gzip.open(os.path.join(d.path, 'frame.def.gz'), 'rt') as f:
         text = f.read()
     i0 = text.find('\nPINS '); i1 = text.find('\nEND PINS', i0)
@@ -339,6 +341,72 @@ def _io_shapes(d, pos):
     return out
 
 
+def _std_pins_torch(dev, ps_all, nb_all, pc, mp, cm, ori, msz, cpos, MB, MV, rr, last_m, conn_m, tracks, names,
+                    horiz, tile, x0d, y0d, nxg, nyg, pt, gc, layer, ok):
+    """pins_from_ir_shapes' standard-cell pins on a GPU (torch; the same integers and float32 steps as its numpy
+    loop): fills pt, gc, layer, ok at ps_all."""
+    import torch
+    T = lambda a: torch.as_tensor(np.ascontiguousarray(a), device=dev)  # noqa: E731
+
+    def tdiv(a, b):
+        q = torch.div(a.abs(), b, rounding_mode='floor')
+        return torch.where(a < 0, -q, q)
+    nl = len(names) + 2
+    has_tab = T(np.array([lv in tracks for lv in range(nl)]))
+    loc_tab = T(np.array([tracks.get(lv, (0, 0))[0] for lv in range(nl)], np.int64))
+    pit_tab = T(np.array([tracks.get(lv, (0, 0))[1] for lv in range(nl)], np.int64))
+    hz_tab = T(np.concatenate([[False], horiz, [False]]))
+    big = np.iinfo(np.int64).max
+    for nb in np.unique(nb_all).tolist():
+        ps = ps_all[nb_all == nb]
+        c = pc[ps]; m = mp[ps]
+        A, B, C, D = (T(ori[c, k])[:, None] for k in range(4))
+        mi = cm[c]
+        w, h = T(msz[mi, 0])[:, None], T(msz[mi, 1])[:, None]
+        x, y = T(cpos[c, 0])[:, None], T(cpos[c, 1])[:, None]
+        ox = x - torch.clamp(A * w + B * h, max=0); oy = y - torch.clamp(C * w + D * h, max=0)
+
+        def place(r):
+            xa, xb = A * r[..., 0] + B * r[..., 1], A * r[..., 2] + B * r[..., 3]
+            ya, yb = C * r[..., 0] + D * r[..., 1], C * r[..., 2] + D * r[..., 3]
+            return (torch.minimum(xa, xb) + ox, torch.minimum(ya, yb) + oy, torch.maximum(xa, xb) + ox,
+                    torch.maximum(ya, yb) + oy)
+        bx0, by0, bx1, by1 = place(T(MB[m, :nb]))
+        v = T(MV[m, :nb])
+        lx0, ly0, _, _ = place(T(rr[last_m[m]])[:, None, :])
+        mx, my = torch.div(bx0 + bx1, 2, rounding_mode='floor'), torch.div(by0 + by1, 2, rounding_mode='floor')
+        gx = tdiv(mx - x0d, tile); gy = tdiv(my - y0d, tile)
+        gx = torch.where(gx >= nxg, gx - 1, gx); gy = torch.where(gy >= nyg, gy - 1, gy)
+        same = (gx[:, :, None] == gx[:, None, :]) & (gy[:, :, None] == gy[:, None, :]) & v[:, None, :]
+        votes = torch.where(v, same.sum(2), -1)
+        bi = (votes == votes.max(1, keepdim=True).values).int().argmax(1)          # first most common
+        r_ = torch.arange(len(ps), device=dev)
+        bgx, bgy = gx[r_, bi], gy[r_, bi]
+        li = v.sum(1) - 1
+        lgx, lgy = gx[r_, li], gy[r_, li]
+        cl = T(conn_m[m])
+        has_t, loc, pitch, hz = has_tab[cl], loc_tab[cl], pit_tab[cl], hz_tab[cl]
+        ux0 = torch.where(v, bx0, big).min(1).values; uy0 = torch.where(v, by0, big).min(1).values
+        ux1 = torch.where(v, bx1, -big).max(1).values; uy1 = torch.where(v, by1, -big).max(1).values
+        lo = torch.where(hz, uy0, ux0); hi = torch.where(hz, uy1, ux1)
+        q = (hi - loc).float() / pitch.float()
+        t1 = torch.floor(q).long() * pitch + loc
+        t2 = torch.floor(q - 1.0).long() * pitch + loc
+        pp = torch.where(pitch > 0, pitch, 1)
+        chk = has_t & (pitch > 0) & ((hi - lo).double() / pp.double() <= 3)
+        both = (lo <= t1) & (t1 <= hi) & (lo <= t2) & (t2 <= hi)
+        u1 = chk & ~both & (lo < t1) & (t1 < hi)
+        u2 = chk & ~both & ~u1 & (lo < t2) & (t2 < hi)
+        tv = torch.where(u1, t1, t2)
+        tx = torch.where(hz, lgx * tile + tile // 2 + x0d, tv); ty = torch.where(hz, tv, lgy * tile + tile // 2 + y0d)
+        ngx = tdiv(tx - x0d, tile); ngy = tdiv(ty - y0d, tile)
+        ngx = torch.where(ngx >= nxg, ngx - 1, ngx); ngy = torch.where(ngy >= nyg, ngy - 1, ngy)
+        mv = (u1 | u2) & ((ngx != bgx) | (ngy != bgy)) & torch.where(hz, ngy != bgy, ngx != bgx)
+        bgx = torch.where(mv, ngx, bgx); bgy = torch.where(mv, ngy, bgy)
+        out = torch.stack([lx0[:, 0], ly0[:, 0], bgx, bgy], 1).cpu().numpy()
+        pt[ps] = out[:, :2]; gc[ps] = out[:, 2:]; layer[ps] = conn_m[m]; ok[ps] = True
+
+
 def pins_from_ir_shapes(d, g, max_layer, pos=None):
     """grt's pins (GlobalRouter::makeItermPins / makeBtermPins, findOnGridPositions without access points,
     computePinPositionOnGrid; as pins_from_shapes, from the IR): per pin (pt (P, 2) dbu, gcell (P, 2) index, connection
@@ -365,8 +433,8 @@ def pins_from_ir_shapes(d, g, max_layer, pos=None):
 
     dbu = d.dbu
     P_ = d.pos if pos is None else pos
-    cpos = np.rint(P_.detach().double().cpu().numpy() * dbu).astype(np.int64)
-    ori = np.asarray(ABCD, np.int64)[d.orient.cpu().numpy().astype(np.int64)]
+    cpos = np.rint(_d2h.numpy(P_.detach().double()) * dbu).astype(np.int64)
+    ori = np.asarray(ABCD, np.int64)[_d2h.numpy(d.orient).astype(np.int64)]
     cm = a['c_master'].astype(np.int64); msz = a['m_size'].astype(np.int64)
     mcls = a['m_class']
     pc = a['p_cell'].astype(np.int64); mp = a['p_mpin'].astype(np.int64)
@@ -401,7 +469,11 @@ def pins_from_ir_shapes(d, g, max_layer, pos=None):
     last_m = np.where(sptr[1:] > sptr[:-1], sptr[1:] - 1, 0)    # the pin's last shape (pt)
     ps_all = np.nonzero(std & (conn_m[np.maximum(mp, 0)] > 0))[0]
     nb_all = cnt_c[mp[ps_all]]
-    for nb in np.unique(nb_all).tolist():                    # by box count: no padding beyond a pin's own
+    if d.device.type == 'cuda' and len(ps_all) >= 1 << 20:    # pays off on a GPU from ~1M pins
+        _std_pins_torch(d.device, ps_all, nb_all, pc, mp, cm, ori, msz, cpos, MB, MV, rr, last_m, conn_m, tracks, names,
+                        horiz, tile, x0d, y0d, nxg, nyg, pt, gc, layer, ok)
+        ps_all = ps_all[:0]
+    for nb in np.unique(nb_all[:len(ps_all)]).tolist():      # by box count: no padding beyond a pin's own
         ps = ps_all[nb_all == nb]
         c = pc[ps]; m = mp[ps]; mi = cm[c]
         A, B, C, D = (ori[c, k][:, None] for k in range(4))

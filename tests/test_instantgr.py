@@ -189,7 +189,7 @@ class InstantGRDesignTest(unittest.TestCase):
         from attar.timing import grpar
         d = need(MEDIUM)
         d.load_reference()
-        rt, st = d.global_route(method='instantgr', verbose=False)
+        rt, st = route.instantgr_route(d, verbose=False)              # (the phase 1 router, called directly)
         ref, st_ref = route.global_route(d, verbose=False)
         self.assertEqual(st['router'], 'instantgr')
         self.assertEqual(st['overflow_3d'], 0)
@@ -201,7 +201,7 @@ class InstantGRDesignTest(unittest.TestCase):
         res = d.timing(routes=rt)                                          # the routes time
         self.assertTrue(torch.isfinite(res.setup).any())
         with self.assertRaises(ValueError):
-            d.global_route(method='maze')
+            d.global_route(engine='maze')
 
 
 if __name__ == '__main__':

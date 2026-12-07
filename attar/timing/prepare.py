@@ -3,6 +3,7 @@ pin clock latencies, latches, the loads' indices and the fused GPU kernels' per-
 import numpy as np
 import torch
 
+from .. import _d2h
 from .ir import S_NEG, S_NON, S_POS, T_COMB, T_FALL_EDGE, T_HOLD_F, T_RISE_EDGE, T_SETUP_F, T_SETUP_R, T_TRISTATE
 from .clocks import _latch_relationships
 from .tables import INF
@@ -80,7 +81,7 @@ class PrepareMixin:
                     for rf in (0, 1):
                         ex_ix.append((p * 2 + rf) * NT + 2 * C + i); ex_v.append(in_d.get(p, 0.0))
         self.in_ix_max = torch.cat([self.in_ix_max, T(ex_ix)]); self.in_v_max = torch.cat([self.in_v_max, T(ex_v, torch.float32)])
-        tn = self.t_n.cpu().numpy()
+        tn = _d2h.numpy(self.t_n)
         # launch arcs: (arc, output transition) where the table exists; their tag and clock arrival
         clk_of, par = torch.as_tensor(self.clk_of, device=dev), torch.as_tensor(self.par, device=dev)
         if len(self.l_lib):
@@ -94,9 +95,9 @@ class PrepareMixin:
             edge = (self.l_type[a_i] == T_FALL_EDGE).long() ^ par[self.l_fr[a_i]]
             cks = self.ctr[ck, (self.l_type[a_i] == T_FALL_EDGE).long()]     # the clock pin's slew
             lc = [(self.l_lib[a_i], self.l_to[a_i], o_i, 2 * ck + edge, self.wf[ck, edge] + self.lat[ck], cks)]
-            lsrc = [a_i.cpu().numpy()]
+            lsrc = [_d2h.numpy(a_i)]
             llat = [np.ones(len(a_i), bool)]                    # t0 includes the clock's latency
-            lcell = cell_of[self.l_fr[a_i].cpu().numpy()]
+            lcell = cell_of[_d2h.numpy(self.l_fr[a_i])]
             for i, e in enumerate(self.ex):
                 m = T(np.nonzero(np.isin(lcell, list(ex_from[i])))[0])
                 if len(m):
@@ -148,7 +149,7 @@ class PrepareMixin:
         ea_all, en_all = expand(self.c_to[cb[:, 0]])                    # lanes ascend by entry
         e_off = np.concatenate([[0], np.cumsum(n_lv)])
         l_off = torch.searchsorted(ea_all, torch.as_tensor(e_off, device=dev)).cpu().numpy()
-        src_all = cb[:, 0].cpu().numpy()
+        src_all = _d2h.numpy(cb[:, 0])
         self.cb_lev = []
         self._cb_src = []                                        # c-selection index of each entry, per level
         for k in range(self.max_level + 1):

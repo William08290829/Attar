@@ -4,6 +4,7 @@ global-routing parasitics, and the incremental wire update."""
 import numpy as np
 import torch
 
+from .. import _d2h
 from .. import metrics as M
 from . import ir as timing_mod
 from .tables import nldm
@@ -192,11 +193,11 @@ class WiresMixin:
         if (big is not None or self.exact_trees) and steiner_big.available():
             # nets above the GPU buckets: OpenROAD's tree on the host each run (exact), into static buffers; only
             # those that can carry a data arrival (clock nets are ideal, the rest keep the lumped model: unused)
-            deg = ev.deg.cpu().numpy()
+            deg = _d2h.numpy(ev.deg)
             if self.exact_trees:
-                bn = np.nonzero((drv_local.cpu().numpy() >= 0) & (deg >= 2))[0]
+                bn = np.nonzero((_d2h.numpy(drv_local) >= 0) & (deg >= 2))[0]
             else:
-                bn = big.cpu().numpy()
+                bn = _d2h.numpy(big)
             if self.dev.type == 'cpu' and self.exact_trees:
                 # on the host every net with a driver gets its exact tree here (the C++ port is far faster than the
                 # batched PyTorch buckets on a CPU), and the buckets keep none of them
@@ -390,7 +391,7 @@ class WiresMixin:
         for a, b in zip(bounds[:-1], bounds[1:]):
             if b > a:
                 reach.scatter_reduce_(0, g_to[a:b], reach[g_fr[a:b]], 'amax')
-        self._reach = reach.cpu().numpy() > 0
+        self._reach = _d2h.numpy(reach) > 0
         return self._reach
 
     def _big_update(self, pos, nets=None):
@@ -402,10 +403,10 @@ class WiresMixin:
         b = self._big
         _, _, elm_b, pi_b, len_b = self.plan['big_buf']
         pos = self.d.pos if pos is None else pos
-        caps = lambda pins: (torch.cat([self.pin_cap[pins], self.pin_cap_min[pins]], 1).cpu().numpy(),  # noqa: E731
-                             self.pin_rvia[pins].cpu().numpy())
+        caps = lambda pins: (_d2h.numpy(torch.cat([self.pin_cap[pins], self.pin_cap_min[pins]], 1)),  # noqa: E731
+                             _d2h.numpy(self.pin_rvia[pins]))
         if nets is None:
-            q = torch.round((pos[b['cell']] + b['off']) * self.d.dbu).cpu().numpy()
+            q = _d2h.numpy(torch.round((pos[b['cell']] + b['off']) * self.d.dbu))
             cap, rv = caps(b['pins'])
             elm, pi, length = steiner_big.pd_rc(q[:, 0], q[:, 1], b['ptr'], b['drv'], cap, rv, self.r_sig,
                                                 self.c_sig, self.d.dbu)

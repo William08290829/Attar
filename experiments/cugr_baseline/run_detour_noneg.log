@@ -1,0 +1,23 @@
+device cuda (NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition), engines ['cugr'], 11 designs
+after_fp/ispd2015/mgc_pci_bridge32_b
+  cugr     ov      180  WL     1015728  vias    119005    13.64s  (maze 5.52s, 0.1 GB)
+after_fp/ispd2015/mgc_pci_bridge32_a
+  cugr     ov     2119  WL      820173  vias    116580    13.35s  (maze 6.50s, 0.0 GB)
+after_fp/ispd2015/mgc_fft_a
+  cugr     ov      177  WL     1085772  vias    134404    22.23s  (maze 10.85s, 0.1 GB)
+after_fp/ispd2015/mgc_fft_b
+  cugr     ov     3963  WL     1216752  vias    148212    18.98s  (maze 13.67s, 0.1 GB)
+after_fp/ispd2015/mgc_des_perf_a
+  cugr     ov    10209  WL     2880933  vias    447683    22.36s  (maze 16.54s, 0.3 GB)
+after_fp/ispd2015/mgc_matrix_mult_b
+  cugr     ov    15495  WL     4469922  vias    578210    31.97s  (maze 24.87s, 0.8 GB)
+after_fp/ispd2015/mgc_matrix_mult_c
+  cugr     ov     1231  WL     3823383  vias    554294    26.93s  (maze 15.49s, 0.5 GB)
+after_fp/ispd2015/mgc_matrix_mult_a
+  cugr     ov     1556  WL     4251513  vias    562289    27.94s  (maze 16.85s, 0.4 GB)
+after_fp/ispd2015/mgc_superblue19
+  cugr     ov        0  WL    20693377  vias   3266268    61.72s  (maze 25.70s, 1.4 GB)
+after_fp/ispd2015/mgc_superblue14
+  cugr     ov        0  WL    29922378  vias   3987058    80.06s  (maze 36.79s, 1.7 GB)
+after_fp/ispd2015/mgc_superblue16_a
+  cugr     ov     1766  WL    33032940  vias   4100064   285.97s  (maze 228.40s, 1.9 GB)

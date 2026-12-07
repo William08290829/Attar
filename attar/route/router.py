@@ -30,6 +30,7 @@ import time
 import numpy as np
 import torch
 
+from .. import _d2h
 from ..orient import abcd, place_rects
 from .groutes import GlobalRoutes
 
@@ -59,7 +60,7 @@ def _pins_from_ir_center(d, g, lo, hi, pos=None):
     a, n = d.raw, d.names
     dbu = d.dbu
     P = len(a['p_cell'])
-    pp = d.pin_pos(pos).detach().double().cpu().numpy()
+    pp = _d2h.numpy(d.pin_pos(pos).detach().double())
     ctr = np.rint(pp * dbu).astype(np.int64)
     x0, y0 = g['die'][0], g['die'][1]
     tile, nx, ny = g['tile'], g['nx'], g['ny']
@@ -96,7 +97,7 @@ def _pins_from_ir_center(d, g, lo, hi, pos=None):
     pt = ctr.copy()
     if cp.any():
         P_ = (d.pos if pos is None else pos)
-        cpos = np.rint(P_.detach().double().cpu().numpy() * dbu).astype(np.int64)
+        cpos = np.rint(_d2h.numpy(P_.detach().double()) * dbu).astype(np.int64)
         msz = a['m_size'].astype(np.int64); cm = a['c_master'].astype(np.int64)
         c = cell[cp]; mi = cm[c]
         A, B, C, D = abcd(d.orient.cpu().numpy()[c])
@@ -324,7 +325,7 @@ def _chunks(P0, la_chunk, dev):
     return P, pid, plen0
 
 
-def _net_branches(gp, p_net, deg, E, nx, ny, nets=None, play=None, iterm=None, drv=None, check=False):
+def _net_branches(gp, p_net, deg, E, nx, ny, nets=None, play=None, iterm=None, drv=None, check=False, alpha=GRT_ALPHA):
     """Per net with pins in two or more gcells, the Steiner tree OpenROAD's global router builds (FastRoute ->
     stt::SteinerTreeBuilder: pdr::primDijkstra, alpha 0.3) over its pins as GlobalRouter::findFastRoutePins passes them:
     instance pins in net order then IO pins (makeItermPins, makeBtermPins), deduplicated by (gcell, connection layer),
@@ -332,7 +333,8 @@ def _net_branches(gp, p_net, deg, E, nx, ny, nets=None, play=None, iterm=None, d
     end first (B, 4), and their nets. play / iterm / drv: per pin its connection layer, instance pin (vs IO pin) and
     grt driver (Pin::isDriver); without them, distinct gcells in pin order rooted at the first. nets: a mask (E,) to
     build only those (a net's tree depends on its own pins only). check: also return the number of trees stt's
-    checkTree rejects (OpenROAD builds those with FLUTE; Attar keeps the Prim-Dijkstra tree)."""
+    checkTree rejects (OpenROAD builds those with FLUTE; Attar keeps the Prim-Dijkstra tree). alpha: Prim-Dijkstra's
+    (grt's 0.3 by default; 0: Prim's minimum spanning tree, steinerized)."""
     from ..timing import steiner_big
     P = len(gp)
     ok = deg[p_net] >= 2
@@ -362,7 +364,7 @@ def _net_branches(gp, p_net, deg, E, nx, ny, nets=None, play=None, iterm=None, d
         last = np.zeros(E, np.int64)
         np.maximum.at(last, pn[dv], rank[dv])                   # the last driver kept
         root = np.where(has, last, 0)
-    r = steiner_big.pd_edges(gp[src, 0], gp[src, 1], ptr, alpha=GRT_ALPHA, drv=root, sort=False, check=check)
+    r = steiner_big.pd_edges(gp[src, 0], gp[src, 1], ptr, alpha=alpha, drv=root, sort=False, check=check)
     e = r[0].astype(np.int64)
     sw = (e[:, 0] > e[:, 2]) | ((e[:, 0] == e[:, 2]) & (e[:, 1] > e[:, 3]))
     e[sw] = e[sw][:, [2, 3, 0, 1]]
@@ -377,7 +379,7 @@ def grt_pin_roles(d):
     from ..io.distill import D_INOUT, D_OUT
     a = d.raw
     iterm = a['p_mpin'] >= 0
-    pdir = np.asarray(d.pin_dir.cpu())
+    pdir = _d2h.numpy(d.pin_dir)
     drv = np.where(iterm, (pdir == D_OUT) | (pdir == D_INOUT), pdir == D_OUT)
     return iterm, drv
 
@@ -389,8 +391,6 @@ def _assemble(d, P, Pl, pid, enet, pt, gp, play, p_net, ok, E, g, lo, changed=No
     dev = P.device
     if changed is not None:
         ok = ok & changed[p_net]
-    tile, nx, ny = g['tile'], g['nx'], g['ny']
-    X0, Y0 = g['die'][0], g['die'][1]
     new = torch.ones(len(P), dtype=torch.bool, device=dev)
     new[1:] = (pid[1:] != pid[:-1]) | (Pl[1:] != Pl[:-1])
     run = torch.cumsum(new.long(), 0) - 1
@@ -400,21 +400,41 @@ def _assemble(d, P, Pl, pid, enet, pt, gp, play, p_net, ok, E, g, lo, changed=No
                                                                                      include_self=False)
     P, Pl = R_, Pl[first]
     # 3D segments (gcell indices, routing levels), then dbu
-    Pn = P.cpu().numpy(); Ln = Pl.cpu().numpy() + 1
+    Pn = _d2h.numpy(P); Ln = _d2h.numpy(Pl) + 1
     br_net = enet[Pn[:, 0]]
     hz = Pn[:, 1] == 0
     sx0 = np.where(hz, Pn[:, 3], Pn[:, 2]); sy0 = np.where(hz, Pn[:, 2], Pn[:, 3])
     sx1 = np.where(hz, Pn[:, 4], Pn[:, 2]); sy1 = np.where(hz, Pn[:, 2], Pn[:, 4])
     planar = np.stack([sx0, sy0, Ln, sx1, sy1, Ln], 1)
-    # via stacks at every point where pieces end or pins are: per (net, gx, gy) the layer span
-    ev_net = np.concatenate([br_net, br_net, p_net[ok]])
-    ev_x = np.concatenate([sx0, sx1, gp[ok, 0]]); ev_y = np.concatenate([sy0, sy1, gp[ok, 1]])
-    ev_l = np.concatenate([Ln, Ln, play[ok]])
+    return _routes_from_3d(d, br_net, planar, pt, gp, play, p_net, ok, E, g, lo, changed=changed, prev=prev)
+
+
+def _routes_from_3d(d, br_net, planar, pt, gp, play, p_net, ok, E, g, lo, vias=None, changed=None, prev=None,
+                    source='attar.route.global_route'):
+    """GlobalRoutes from planar 3D segments in gcell / level coordinates: planar (S, 6) (x0, y0, l, x1, y1, l) of nets
+    br_net (S,). Vias: without `vias`, at every (net, gcell) where segments end or pins are, one stack over the layers
+    there (min to max); vias (V, 4) (net, x, y, level): explicit unit vias from level to level + 1 (duplicates merged),
+    plus the stacks of nets within one gcell. Either way a net within one gcell gets a stack from its pins' layers to
+    the lowest routing level lo. ok: the pins of routed nets (multi-pin). changed / prev: planar holds the changed nets
+    only; every other net keeps its segments of the routes prev. Segments grouped by net, stable within a net.
+    Returns (GlobalRoutes, routed (E,) bool)."""
+    tile, nx, ny = g['tile'], g['nx'], g['ny']
+    X0, Y0 = g['die'][0], g['die'][1]
+    sx0, sy0, Ln, sx1, sy1 = planar[:, 0], planar[:, 1], planar[:, 2], planar[:, 3], planar[:, 4]
     routed = np.zeros(E, bool); routed[br_net] = True
-    # a net within one gcell: its pins up to the lowest routing layer
-    loc = ok & ~routed[p_net]
+    loc = ok & ~routed[p_net]                          # a net within one gcell: its pins up to the lowest routing layer
+    if vias is None:
+        # via stacks at every point where pieces end or pins are: per (net, gx, gy) the layer span
+        ev_net = np.concatenate([br_net, br_net, p_net[ok]])
+        ev_x = np.concatenate([sx0, sx1, gp[ok, 0]]); ev_y = np.concatenate([sy0, sy1, gp[ok, 1]])
+        ev_l = np.concatenate([Ln, Ln, play[ok]])
+    else:
+        ev_net, ev_x, ev_y, ev_l = (np.zeros(0, np.int64),) * 4
     ev_net = np.concatenate([ev_net, p_net[loc]]); ev_x = np.concatenate([ev_x, gp[loc, 0]])
     ev_y = np.concatenate([ev_y, gp[loc, 1]]); ev_l = np.concatenate([ev_l, np.full(int(loc.sum()), lo)])
+    if vias is not None:                               # the single-gcell nets' pins join their stacks
+        ev_net = np.concatenate([ev_net, p_net[loc]]); ev_x = np.concatenate([ev_x, gp[loc, 0]])
+        ev_y = np.concatenate([ev_y, gp[loc, 1]]); ev_l = np.concatenate([ev_l, play[loc]])
     k3 = (ev_net * nx + ev_x) * ny + ev_y
     uk3, inv = np.unique(k3, return_inverse=True)
     lmin = np.full(len(uk3), 10 ** 9); lmax = np.full(len(uk3), -1)
@@ -424,9 +444,17 @@ def _assemble(d, P, Pl, pid, enet, pt, gp, play, p_net, ok, E, g, lo, changed=No
     rep = np.repeat(np.arange(len(uk3)), nv)
     step = np.arange(len(rep)) - np.repeat(np.cumsum(nv) - nv, nv)
     l0 = lmin[rep] + step
-    vias = np.stack([vx[rep], vy[rep], l0, vx[rep], vy[rep], l0 + 1], 1)
-    segs = np.concatenate([planar, vias])
-    snet = np.concatenate([br_net, vn[rep]])
+    vias_s = np.stack([vx[rep], vy[rep], l0, vx[rep], vy[rep], l0 + 1], 1)
+    vnet = vn[rep]
+    if vias is not None and len(vias):
+        vias = np.asarray(vias, np.int64)
+        u = np.sort(((vias[:, 0] * nx + vias[:, 1]) * ny + vias[:, 2]) * 64 + vias[:, 3])
+        u = u[np.r_[True, u[1:] != u[:-1]]] if len(u) else u   # (np.unique, without its slower hashing)
+        un, ux, uy, ul = u // (64 * nx * ny), (u // (64 * ny)) % nx, (u // 64) % ny, u % 64
+        vias_s = np.concatenate([vias_s, np.stack([ux, uy, ul, ux, uy, ul + 1], 1)])
+        vnet = np.concatenate([vnet, un])
+    segs = np.concatenate([planar, vias_s])
+    snet = np.concatenate([br_net, vnet])
     o = np.argsort(snet, kind='stable')
     segs, snet = segs[o], snet[o]
     dbu_xy = lambda v, o_: v * tile + tile // 2 + o_  # noqa: E731
@@ -440,8 +468,7 @@ def _assemble(d, P, Pl, pid, enet, pt, gp, play, p_net, ok, E, g, lo, changed=No
         snet, out = snet[o], out[o]
         routed = routed | (prev.routed() & ~changed)
     gxy = np.stack([dbu_xy(gp[:, 0], X0), dbu_xy(gp[:, 1], Y0)], 1)
-    rt = GlobalRoutes(d, snet, out, pin_pt=pt, pin_grid=gxy, pin_layer=play, min_layer=lo,
-                      source='attar.route.global_route')
+    rt = GlobalRoutes(d, snet, out, pin_pt=pt, pin_grid=gxy, pin_layer=play, min_layer=lo, source=source)
     return rt, routed
 
 
@@ -489,36 +516,61 @@ def _finish(rt, routed, state, dev, t0, times, B, ov, it, la_rounds, g, incremen
             'iterations': it, 'la_rounds': la_rounds, 'seconds': time.time() - t0, 'seconds_capacity': t_cap,
             'seconds_tree': t_tree - t_cap, 'seconds_2d': t_2d - t_tree, 'seconds_layers': t_la - t_2d,
             'tile': g['tile'], 'grid': (g['nx'], g['ny']), 'incremental': incremental, 'nets_rerouted': rerouted,
-            'trees_flute': n_flute}
+            'trees_flute': n_flute, 'engine': 'pattern'}
 
 
-def global_route(d, pos=None, adjustment=None, layers=None, iterations=30, batches=8, margin=10, via=2.0, pres=0.5,
-                 pres_grow=1.2, pres_max=100.0, hist=1.0, la_batches=64, la_step=0.5, la_iterations=10, la_chunk=10, device=None, verbose=True,
-                 previous=None, max_changed=0.3):
+def _setup(d, pos, adjustment, layers):
+    """The inputs of global_route and of attar.naive.cugr: (g, h3, v3) as attar.rules.routing.capacity; per pin pt, gp,
+    play (pins_from_ir), its net p_net; per net its pin count deg; ok: the pins of nets with 2+ pins; E nets."""
+    from ..rules import routing as R
+    g, h3, v3 = R.capacity(d, adjustment=adjustment, layers=layers, pos=pos)
+    lo0, hi0 = g['layers']
+    pt, gp, play = pins_from_ir(d, g, lo0 + 1, hi0 + 1, pos)
+    n_ptr = d.raw['n_ptr'].astype(np.int64)
+    E = len(n_ptr) - 1
+    p_net = np.repeat(np.arange(E), np.diff(n_ptr))
+    deg = np.diff(n_ptr)
+    ok = deg[p_net] >= 2
+    return g, h3, v3, pt, gp, play, p_net, deg, ok, E
+
+
+def global_route(d, *args, engine='pattern', **kw):
     """Route every net of d at pos (default: its placement). Returns (GlobalRoutes, stats).
+    engine: 'pattern' (the default): this module, the evaluation router, aligned with OpenROAD's grt (its pins, trees,
+    capacities and routes; _route_pattern's arguments). 'cugr': the global routing engine attar.naive.global_route
+    (CUGR-style 3D routing: much less overflow and fewer vias, routes of its own; its arguments by keyword).
+    stats['engine'] names the one that ran."""
+    if engine == 'cugr':
+        if kw.get('previous') is not None:
+            raise ValueError("global_route(engine='cugr') does not route incrementally: previous= is for "
+                             "engine='pattern'")
+        kw.pop('previous', None)
+        from ..naive.cugr import global_route as cugr_route
+        return cugr_route(d, *args, **kw)
+    if engine != 'pattern':
+        raise ValueError("global_route: engine is 'pattern' or 'cugr', not %r" % (engine,))
+    return _route_pattern(d, *args, **kw)
+
+
+def _route_pattern(d, pos=None, adjustment=None, layers=None, iterations=30, batches=8, margin=10, via=2.0, pres=0.5,
+                   pres_grow=1.2, pres_max=100.0, hist=1.0, la_batches=64, la_step=0.5, la_iterations=10, la_chunk=10,
+                   device=None, verbose=True, previous=None, max_changed=0.3):
+    """global_route(engine='pattern'): the evaluation router.
     previous: routes this function made for d earlier (the same netlist and parameters): route again only the nets
     with a pin in another gcell or on another layer (incremental, as OpenROAD's grt -incremental): their old routes are
     ripped up and they are routed against the others, which stay as they were (also in the negotiation and the layer
     assignment). The result is not what a full route would give: the other nets do not move out of their way. More
     than max_changed of the nets changed: a full route."""
-    from ..rules import routing as R
     t0 = time.time()
     dev = torch.device(device) if device is not None else d.device
     params = (adjustment, layers, iterations, batches, margin, via, pres, pres_grow, pres_max, hist, la_batches, la_step,
               la_iterations, la_chunk, str(dev))
-    g, h3, v3 = R.capacity(d, adjustment=adjustment, layers=layers, pos=pos)
+    g, h3, v3, pt, gp, play, p_net, deg, ok, E = _setup(d, pos, adjustment, layers)
     lo0, hi0 = g['layers']                              # 0-based layer indices of the routing range
-    lo, hi = lo0 + 1, hi0 + 1                           # routing levels
+    lo = lo0 + 1                                        # routing level
     tile, nx, ny = g['tile'], g['nx'], g['ny']
     horiz = np.asarray(g['horizontal']).astype(bool)
     t_cap = time.time() - t0
-    a = d.raw
-    pt, gp, play = pins_from_ir(d, g, lo, hi, pos)
-    n_ptr = a['n_ptr'].astype(np.int64)
-    E = len(n_ptr) - 1
-    p_net = np.repeat(np.arange(E), np.diff(n_ptr))
-    deg = np.diff(n_ptr)
-    ok = deg[p_net] >= 2
     st = getattr(previous, '_router_state', None) if previous is not None else None
     if st is not None and (st['params'] != params or st['grid'] != (nx, ny, tile, lo0, hi0) or len(st['gp']) != len(gp)):
         st = None

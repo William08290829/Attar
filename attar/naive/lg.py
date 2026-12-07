@@ -22,6 +22,7 @@ import time
 import numpy as np
 import torch
 
+from .. import _d2h
 from ..rules import rails as RL
 from ..io.distill import ASIDE, MACRO, TERMINAL
 from ..rules.rails import base_rows as _base_rows
@@ -688,12 +689,12 @@ def _pdn_repair(d, space, mv, cur_x, cur_r, k_mv, wg, allowed_rows, rorient, ys,
     lo_pin = torch.searchsorted(cell_sorted, torch.arange(len(d.pos) + 1, device=dev))
     orient = d.orient
     pos = d.pos.clone()
-    pos_np = pos.double().cpu().numpy(); gx0f, swf = float(gx0), float(sw)
+    pos_np = _d2h.numpy(pos.double()); gx0f, swf = float(gx0), float(sw)
     cx_ = cur_x.tolist(); cr_ = cur_r.tolist(); kk = k_mv.tolist(); ww = wg.tolist(); mvl = mv.tolist()
 
-    rel_np, lay_np = rel.cpu().numpy(), layer.cpu().numpy()
-    size_np = d.size.double().cpu().numpy(); orient_np = orient.cpu().numpy().copy()
-    order_np, lo_np = order.cpu().numpy(), lo_pin.cpu().numpy()
+    rel_np, lay_np = _d2h.numpy(rel), _d2h.numpy(layer)
+    size_np = _d2h.numpy(d.size.double()); orient_np = orient.cpu().numpy().copy()
+    order_np, lo_np = _d2h.numpy(order), _d2h.numpy(lo_pin)
     cache = {}
 
     def pins_of(c):
@@ -726,7 +727,7 @@ def _pdn_repair(d, space, mv, cur_x, cur_r, k_mv, wg, allowed_rows, rorient, ys,
     ext_lo, ext_hi = space.ext_lo.tolist(), space.ext_hi.tolist()
     # site occupancy (rows x sites): every cell, fixed object, row gap and out-of-row site; each move is checked
     # against it before it is made, so a move can never overlap anything or leave the rows
-    occ = (space.prefix(cur_x, cur_r, k_mv, wg)).diff(dim=1).cpu().numpy().astype(np.int16)
+    occ = _d2h.numpy(space.prefix(cur_x, cur_r, k_mv, wg).diff(dim=1)).astype(np.int16)
 
     def footprint(moved, xs, sign):
         for m, x in zip(moved, xs):

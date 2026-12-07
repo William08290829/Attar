@@ -64,7 +64,7 @@ cva6 的 WNS 由 -195 ps 改善至 -75 ps，僅需 2.2 秒。</sub>
 
 ## 內容總覽
 
-<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/roadmap.svg" alt="三張卡片的路線圖。資料：zoo 內 262 個設計。引擎（已完成）：晶片尺寸、區塊緊密排列（packing）、巨集擺置、IO 擺置、全域擺置、合法化、PDN 感知優化、細部擺置、時脈樹合成、全域繞線、增量重新繞線、閘尺寸調整、緩衝器插入與複製、移除緩衝器；尚未：合法化時考慮 LEF 的 edge spacing 與 row type、延遲平衡時脈樹、maze 繞線階段。評估（已完成）：HPWL、Steiner 線長、合法性（標出未檢查的規則）、位移、密度溢位、RUDY、全域繞線溢位、pin access、setup/hold 時序、GR 寄生、增量重新計算時序、傳播時脈與 CRPR、slew／電容／fanout 限制、功耗。留給你的 P&R 工具：PDN 合成、細部繞線、繞線 DRC、sign-off" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/roadmap.svg" alt="三張卡片的路線圖。資料：zoo 內 262 個設計。引擎（已完成）：晶片尺寸、區塊緊密排列（packing）、巨集擺置、IO 擺置、全域擺置、合法化、PDN 感知優化、細部擺置、時脈樹合成、全域繞線（含 maze 階段）、增量重新繞線、閘尺寸調整、緩衝器插入與複製、移除緩衝器；尚未：合法化時考慮 LEF 的 edge spacing 與 row type、延遲平衡時脈樹。評估（已完成）：HPWL、Steiner 線長、合法性（標出未檢查的規則）、位移、密度溢位、RUDY、全域繞線溢位、pin access、setup/hold 時序、GR 寄生、增量重新計算時序、傳播時脈與 CRPR、slew／電容／fanout 限制、功耗。留給你的 P&R 工具：PDN 合成、細部繞線、繞線 DRC、sign-off" width="100%"></p>
 
 所有引擎與評估器，以及它們對比 OpenROAD 與 OpenSTA 的精確度：
 [docs/features.md](https://github.com/RayChang987/Attar/blob/main/docs/features.md).

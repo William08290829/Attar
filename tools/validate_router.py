@@ -32,6 +32,7 @@ def main():
     ap.add_argument('designs', nargs='+')
     ap.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     ap.add_argument('--json')
+    ap.add_argument('--engine', default='pattern', help="'pattern' (the default: the evaluation router) or 'cugr'")
     a = ap.parse_args()
     rows = {}
     hdr = '%-22s %8s %8s %6s | %6s %6s %6s | %6s %6s | %8s %8s | %6s %6s | %8s %8s %8s | %8s %8s'
@@ -46,8 +47,8 @@ def main():
         adj = layer_adjustments(d, plat)                             # what OpenROAD routed with: the zoo must say the same
         mr = d.manifest['routing']
         assert same_adjustments(mr, adj), (mr, adj)
-        route.global_route(d, verbose=False)                         # warm-up (kernels, the tree library)
-        rt, st = route.global_route(d, verbose=False)
+        route.global_route(d, verbose=False, engine=a.engine)       # warm-up (kernels, the tree library)
+        rt, st = route.global_route(d, verbose=False, engine=a.engine)
         g = R.grid(d)
         ref = route.read_segments(d, os.path.join(out, 'routes.segs'))
         w_a = rt.wirelength(g['tile'], per_net=True); w_r = ref.wirelength(g['tile'], per_net=True)
