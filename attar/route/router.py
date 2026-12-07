@@ -540,7 +540,8 @@ def global_route(d, *args, engine='pattern', **kw):
     capacities and routes; _route_pattern's arguments). 'cugr': the global routing engine attar.naive.global_route
     (CUGR-style 3D routing: much less overflow and fewer vias, routes of its own; its arguments by keyword).
     'instantgr': attar.naive.instantgr (InstantGR's flow: CUGR 2.0's first two stages, once each, on conflict-free
-    batches; cugr's inputs, cost model and layer DP). stats['engine'] names the one that ran."""
+    batches, then CUGR 2.0's maze stage; cugr's inputs, cost model and layer DP; docs/instantgr.md). stats['engine']
+    names the one that ran."""
     if engine == 'cugr':
         if kw.get('previous') is not None:
             raise ValueError("global_route(engine='cugr') does not route incrementally: previous= is for "
