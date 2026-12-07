@@ -539,7 +539,8 @@ def global_route(d, *args, engine='pattern', **kw):
     engine: 'pattern' (the default): this module, the evaluation router, aligned with OpenROAD's grt (its pins, trees,
     capacities and routes; _route_pattern's arguments). 'cugr': the global routing engine attar.naive.global_route
     (CUGR-style 3D routing: much less overflow and fewer vias, routes of its own; its arguments by keyword).
-    stats['engine'] names the one that ran."""
+    'instantgr': attar.naive.instantgr (InstantGR's flow: CUGR 2.0's first two stages, once each, on conflict-free
+    batches; cugr's inputs, cost model and layer DP). stats['engine'] names the one that ran."""
     if engine == 'cugr':
         if kw.get('previous') is not None:
             raise ValueError("global_route(engine='cugr') does not route incrementally: previous= is for "
@@ -547,8 +548,13 @@ def global_route(d, *args, engine='pattern', **kw):
         kw.pop('previous', None)
         from ..naive.cugr import global_route as cugr_route
         return cugr_route(d, *args, **kw)
+    if engine == 'instantgr':
+        if kw.pop('previous', None) is not None:
+            raise ValueError("global_route(engine='instantgr') does not route incrementally")
+        from ..naive.instantgr import global_route as instantgr_route
+        return instantgr_route(d, *args, **kw)
     if engine != 'pattern':
-        raise ValueError("global_route: engine is 'pattern' or 'cugr', not %r" % (engine,))
+        raise ValueError("global_route: engine is 'pattern', 'cugr' or 'instantgr', not %r" % (engine,))
     return _route_pattern(d, *args, **kw)
 
 

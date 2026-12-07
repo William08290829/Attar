@@ -1,0 +1,172 @@
+"""attar.naive.instantgr: the DAG layer DP against brute force (every tree its DAG holds, each by cugr's tree DP), and a
+full route of a zoo design."""
+import json
+import os
+import unittest
+
+import numpy as np
+import torch
+
+from common import need
+from attar.naive import cugr as C
+from attar.naive.instantgr_dag import Dag
+
+GCD = 'after_fp/orfs_asap7/gcd'
+DEV = torch.device('cpu')
+
+
+def _grid(rng, nx, ny, L):
+    """A _Grid3D on the CPU (cugr's torch costs) with random capacities and demands; routing layers 1..L-1,
+    alternating directions."""
+    horiz = [l % 2 == 1 for l in range(L)]
+    g = {'layers': (1, L - 1), 'nx': nx, 'ny': ny, 'horizontal': horiz}
+    h3 = rng.integers(0, 4, (L, ny, nx - 1)).astype(np.float32)
+    v3 = rng.integers(0, 4, (L, ny - 1, nx)).astype(np.float32)
+    G = C._Grid3D(g, h3, v3, DEV, 1.0, 1.5, np.full(L, 5.0), 1.0, 0.1)
+    G.dh = torch.as_tensor(rng.integers(0, 4, (L, ny, nx - 1)), dtype=torch.float32)
+    G.dv = torch.as_tensor(rng.integers(0, 4, (L, ny - 1, nx)), dtype=torch.float32)
+    G.pres = 0.0
+    G.costs()
+    return G
+
+
+def _objective(G, x, y, parent, slo, shi, typ, mid, l1, l2, l3):
+    """The DP's objective of a routed tree: per node its via stack, per link its legs and the via stacks at its
+    bends (all tensors over the nodes; parent -1 at the root)."""
+    Vn = G.vias(x, y)
+    ar = torch.arange(len(x))
+    tot = float((Vn[ar, shi] - Vn[ar, slo]).sum())
+    c = torch.nonzero(parent >= 0).flatten()
+    p = parent[c]
+    legs, bends = C._geometry(x[p], y[p], x[c], y[c], typ[c], mid[c])
+    lays = (l1[c], l2[c], l3[c])
+    for lg, ly in zip(legs, lays):
+        W = G.leg(*lg)
+        tot += float(W[torch.arange(len(c)), ly].sum())
+    for (bx, by), la, lb in zip(bends, (l1[c], l2[c]), (l2[c], l3[c])):
+        V = G.vias(bx, by)
+        tot += float((V[torch.arange(len(c)), la] - V[torch.arange(len(c)), lb]).abs().sum())
+    return tot
+
+
+def _tree_dp(G, x, y, fl, fh, parent):
+    """cugr's tree DP (its torch path, L-shapes) on one tree: the objective of its solution."""
+    n = len(x)
+    depth = np.zeros(n, np.int64)
+    for v in range(n):                                  # (parents come first)
+        if parent[v] >= 0:
+            depth[v] = depth[parent[v]] + 1
+    T = {'x': x.numpy(), 'y': y.numpy(), 'fl': fl.numpy(), 'fh': fh.numpy(), 'parent': parent.numpy(),
+         'depth': depth, 'net': np.zeros(n, np.int64)}
+    B = C._Batch(G, T, np.arange(n), 0, 0, 1 << 20)
+    B.run()
+    inv = torch.empty(n, dtype=torch.long)
+    inv[B.gidx] = torch.arange(n)
+    pick = lambda v: v[inv]  # noqa: E731
+    return _objective(G, x, y, parent, pick(B.slo), pick(B.shi), pick(B.ctyp), pick(B.cmid), pick(B.l1),
+                      pick(B.l2), pick(B.lay))
+
+
+def _trees(D):
+    """Every tree the DAG holds (per slot of a picked node one alternative): (node list, parent per node)."""
+    slots = {}
+    for s, p in enumerate(D.slot_par.tolist()):
+        slots.setdefault(p, []).append(s)
+    alts = {}
+    for s, c in zip(D.e_slot.tolist(), D.e_child.tolist()):
+        alts.setdefault(s, []).append(c)
+    out = []
+
+    def grow(frontier, nodes, par):
+        if not frontier:
+            out.append((list(nodes), dict(par)))
+            return
+        v, rest = frontier[0], frontier[1:]
+        ss = slots.get(v, [])
+
+        def choose(i, chosen):
+            if i == len(ss):
+                for c in chosen:
+                    par[c] = v
+                nodes.extend(chosen)
+                grow(rest + chosen, nodes, par)
+                del nodes[len(nodes) - len(chosen):]
+                for c in chosen:
+                    del par[c]
+                return
+            for c in alts[ss[i]]:
+                choose(i + 1, chosen + [c])
+        choose(0, [])
+    r = int(D.roots[0])
+    grow([r], [r], {r: -1})
+    return out
+
+
+class DagDPTest(unittest.TestCase):
+    def test_brute_force(self):
+        """The DAG DP's cost: the least over the DAG's trees of cugr's tree DP optimum; its traceback a tree of the
+        DAG whose objective is that cost."""
+        rng = np.random.default_rng(7)
+        checked = shifted = 0
+        for it in range(60):
+            nx, ny, L = 9, 9, 4
+            G = _grid(rng, nx, ny, L)
+            n = int(rng.integers(3, 7))
+            cells = rng.choice(nx * ny, n, replace=False)
+            x = torch.as_tensor(cells % nx); y = torch.as_tensor(cells // nx)
+            parent = torch.as_tensor([-1] + [int(rng.integers(0, v)) for v in range(1, n)])
+            fl = torch.full((n,), L - 1, dtype=torch.long); fh = torch.zeros(n, dtype=torch.long)
+            pins = [0] + [v for v in range(1, n) if rng.random() < 0.6 or not (parent == v).any()]
+            for v in pins:
+                lyr = int(rng.integers(0, 2))
+                fl[v] = lyr; fh[v] = lyr
+            ch = torch.as_tensor(rng.random((ny, nx - 1)) < 0.5); cv = torch.as_tensor(rng.random((ny - 1, nx)) < 0.5)
+            CPH = torch.cat([torch.zeros(ny, 1), ch.float().cumsum(1)], 1)
+            CPV = torch.cat([torch.zeros(nx, 1), cv.T.float().cumsum(1)], 1)
+            D = Dag(x, y, fl, fh, parent, CPH, CPV, nx, ny, L, ratio=0.5, tracks=2)
+            trees = _trees(D)
+            if len(trees) > 400:
+                continue
+            r = D.run(G)
+            best = float('inf')
+            for nodes, par in trees:
+                idx = {v: i for i, v in enumerate(nodes)}
+                o = torch.as_tensor(nodes)
+                pp = torch.as_tensor([idx[par[v]] if par[v] >= 0 else -1 for v in nodes])
+                best = min(best, _tree_dp(G, D.X[o], D.Y[o], D.FL[o], D.FH[o], pp))
+            root = int(D.roots[0])
+            self.assertAlmostEqual(float(r['cost'][root]), best, places=6)
+            pk = torch.nonzero(r['picked']).flatten()
+            idx = torch.full((D.N,), -1, dtype=torch.long); idx[pk] = torch.arange(len(pk))
+            pp = torch.where(r['parent'][pk] >= 0, idx[r['parent'][pk].clamp(min=0)], -1)
+            got = _objective(G, D.X[pk], D.Y[pk], pp, r['slo'][pk], r['shi'][pk], r['typ'][pk], r['mid'][pk],
+                             r['l1'][pk], r['l2'][pk], r['lay'][pk])
+            self.assertAlmostEqual(got, best, places=6)
+            self.assertEqual(int((r['parent'][pk] < 0).sum()), 1)           # one tree
+            checked += 1
+            shifted += len(trees) > 1
+        self.assertGreater(checked, 30)
+        self.assertGreater(shifted, 10)                                    # DAGs with detours among them
+
+
+class InstantGRRouteTest(unittest.TestCase):
+    def test_route_a_design(self):
+        """Every multi-gcell net routed in one connected piece, every pin reached, stats as cugr's."""
+        from attar.timing import grpar
+        from test_cugr import components
+        d = need(GCD)
+        d.load_reference()
+        rt, st = d.global_route(engine='instantgr', verbose=False)
+        self.assertEqual(st['engine'], 'instantgr')
+        n = d.raw['n_ptr']
+        self.assertTrue(rt.routed()[np.diff(n) >= 2].mean() > 0.99)
+        net = grpar.build(d, rt, json.load(open(os.path.join(d.path, 'timing.json')))['rc'])
+        self.assertEqual(net['pins_missing'], 0)
+        rt._n_ptr = n
+        c = components(rt)
+        self.assertTrue((c[rt.routed()] == 1).all())
+        self.assertLessEqual(st['overflow_3d'], st['overflow_initial'])
+
+
+if __name__ == '__main__':
+    unittest.main()

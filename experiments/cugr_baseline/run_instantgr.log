@@ -1,0 +1,37 @@
+device cuda (NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition), engines ['instantgr'], 18 designs
+after_fp/ispd2015/mgc_pci_bridge32_b
+  instantgr ov    21032  WL      929247  vias    116472     5.58s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2015/mgc_pci_bridge32_a
+  instantgr ov     6895  WL      560922  vias    109808     3.00s  (maze 0.00s, 0.0 GB)
+after_fp/ispd2015/mgc_fft_a
+  instantgr ov    28137  WL      880521  vias    127746     6.86s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2015/mgc_fft_b
+  instantgr ov    28248  WL     1058028  vias    133137     9.54s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2015/mgc_fft_1
+  instantgr ov     3545  WL      621507  vias    122765     7.93s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2015/mgc_fft_2
+  instantgr ov     3137  WL      586392  vias    123639     4.80s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2015/mgc_des_perf_a
+  instantgr ov    31929  WL     2707980  vias    423385    12.80s  (maze 0.00s, 0.2 GB)
+after_fp/ispd2015/mgc_des_perf_1
+  instantgr ov    18189  WL     1737303  vias    403653    13.78s  (maze 0.00s, 0.2 GB)
+after_fp/ispd2015/mgc_des_perf_b
+  instantgr ov     1180  WL     2263281  vias    416450     9.36s  (maze 0.00s, 0.2 GB)
+after_fp/ispd2015/mgc_edit_dist_a
+  instantgr ov   140231  WL     5158944  vias    561657    32.05s  (maze 0.00s, 0.3 GB)
+after_fp/ispd2015/mgc_matrix_mult_b
+  instantgr ov    60545  WL     3695358  vias    535718    19.15s  (maze 0.00s, 0.3 GB)
+after_fp/ispd2015/mgc_matrix_mult_c
+  instantgr ov    69498  WL     3559479  vias    533370    20.95s  (maze 0.00s, 0.3 GB)
+after_fp/ispd2015/mgc_matrix_mult_a
+  instantgr ov    51669  WL     4001175  vias    550088    22.23s  (maze 0.00s, 0.3 GB)
+after_fp/ispd2015/mgc_matrix_mult_1
+  instantgr ov    30279  WL     3161781  vias    610222    32.01s  (maze 0.00s, 0.3 GB)
+after_fp/ispd2015/mgc_matrix_mult_2
+  instantgr ov    23191  WL     3137889  vias    594128    28.24s  (maze 0.00s, 0.3 GB)
+after_fp/ispd2015/mgc_superblue19
+  instantgr ov   102624  WL    20294736  vias   3212390   211.56s  (maze 0.00s, 2.6 GB)
+after_fp/ispd2015/mgc_superblue14
+  instantgr ov   109021  WL    29589442  vias   3917681   260.06s  (maze 0.00s, 3.6 GB)
+after_fp/ispd2015/mgc_superblue16_a
+  instantgr ov   204543  WL    31941361  vias   4020892   255.24s  (maze 0.00s, 3.9 GB)
