@@ -3,8 +3,8 @@ parallelization for global routing", ICCAD 2024): CUGR 2.0's first two stages, e
 batches of nets, then CUGR 2.0's third: d.global_route(engine='instantgr').
 
 The same inputs, trees and layer DP as attar.naive.cugr (whose building blocks it uses); the cost model cugr's with CUGR 2.0's
-short (overflow) weights by default (500 x the layer's pitch / the lowest's: 100x cugr's 5; the best of the three on
-the ISPD 2015 suite, experiments/cugr_baseline), the two then differing only in their flow, cugr's negotiated rip-up
+weights by default (via 8 x the lowest pitch / the tile, short 500 x the layer's pitch / the lowest's: 100x cugr's 5;
+the best on the ISPD 2015 suite, experiments/cugr_baseline), the two then differing only in their flow, cugr's negotiated rip-up
 and reroute and maze rounds against InstantGR's single passes; or InstantGR's own (cost='ispd24': the ISPD 2024
 contest's exponential overflow cost, attar.naive.instantgr_cost).
 
@@ -74,7 +74,7 @@ def _batches(fp_net, fp_cell, rank, ncell, max_batches):
 
 
 def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose=True, cost='cugr', wl=1.0,
-                 via_cost='default', short_cost=None, slope=1.0, via_area=0.1, alpha=None, dag=True, detour=True, ratio=0.15, tracks=9,
+                 via_cost=None, short_cost=None, slope=1.0, via_area=0.1, alpha=None, dag=True, detour=True, ratio=0.15, tracks=9,
                  maze=True, maze_interval=10, maze_slope=0.5, maze_cells=1 << 25, max_batches=1 << 20,
                  chunk=1 << 24):
     """Route every net of d at pos (default: its placement) with InstantGR's flow (see the module docstring). Returns
@@ -84,8 +84,8 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     batches_pattern / batches_dag / batches_maze, nets_ripped (DAG, maze), nets_mazed, dag_regions / dag_shifts /
     dag_nets_shifted.
     cost: 'cugr' (cugr's: wl, via_cost, short_cost, slope, via_area as cugr's; 'default': cugr's defaults, 1.5 / 5.0;
-    None: CUGR 2.0's, 8 x the lowest pitch / the tile / 500 x the layer's pitch / the lowest's; by default cugr's via
-    cost and CUGR 2.0's short cost) or 'ispd24' (InstantGR's: attar.naive.instantgr_cost; via_cost / short_cost
+    None: CUGR 2.0's, 8 x the lowest pitch / the tile / 500 x the layer's pitch / the lowest's; by default CUGR 2.0's
+    both) or 'ispd24' (InstantGR's: attar.naive.instantgr_cost; via_cost / short_cost
     'default' or None: the ISPD 2024 benchmarks' weights, 0.8 / 1.0 gcells of wire; slope and via_area unused).
     alpha: as cugr's.
     detour: the DAG
