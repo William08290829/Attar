@@ -4,7 +4,7 @@ batches of nets, then CUGR 2.0's third: d.global_route(engine='instantgr').
 
 The same inputs, trees and layer DP as attar.naive.cugr (whose building blocks it uses); the cost model cugr's with CUGR 2.0's
 weights by default (via 8 x the lowest pitch / the tile, short 500 x the layer's pitch / the lowest's: 100x cugr's 5;
-the best on the ISPD 2015 suite, experiments/cugr_baseline), the two then differing only in their flow, cugr's negotiated rip-up
+the best on the ISPD 2015 suite, experiments/instantgr), the two then differing only in their flow, cugr's negotiated rip-up
 and reroute and maze rounds against InstantGR's single passes; or InstantGR's own (cost='ispd24': the ISPD 2024
 contest's exponential overflow cost, attar.naive.instantgr_cost).
 

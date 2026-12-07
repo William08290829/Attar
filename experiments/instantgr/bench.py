@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Baseline of the global routing engines on the ISPD 2015 placements (as docs/validation/global_routing.md: d.place()
-with its defaults, one run each), with cugr's stage times (first pass, rip-up and reroute, maze) kept apart.
+"""Baseline of the global routing engines on zoo placements (as docs/validation/global_routing.md: the design's own
+placement where it has one, else its reference (ORFS: the GP), else d.place() with its defaults; the ISPD 2015 18 by
+default), with the engines' stage times kept apart.
 
-Placements are cached (cell positions and orientations) in ~/.cache/attar/placements/<suite>/<design>.pt, so every
+Placements made by d.place() are cached (cell positions and orientations) in ~/.cache/attar/placements/<suite>/<design>.pt, so every
 engine and every later run routes the same placement. Results: one JSON line per (design, engine), appended to --out
 as each finishes.
 Each (design, engine) runs --repeat times under 400k nets (once above): the last run counts, the first one's time is
 kept as wall_first (it includes kernel compiles for shapes the warm-up did not see).
-usage: bench.py [design ...] [--engines pattern,cugr] [--out results.jsonl] [--device cuda] [--repeat 2] [--skip-done]
+usage: bench.py [design ...] [--suites after_fp/ispd2018,...] [--engines pattern,cugr] [--out results.jsonl] [--device cuda] [--repeat 2] [--skip-done]
                 [--kw '{"detour_rounds": 3}' --tag cugr+detour]  (keyword arguments of cugr's global_route; the
                 records' engine: the tag)"""
 import argparse
@@ -33,9 +34,19 @@ KEEP = ['overflow_initial', 'overflow_2d', 'overflow_3d', 'wirelength_um', 'vias
         'seconds_maze_layers', 'seconds_routes', 'maze_best', 'maze_seconds', 'seconds_detour', 'detour', 'detour_best']
 
 
-def placed(name, dev, log):
-    """The design with its cached placement (placed with d.place() and cached on first use)."""
-    d = attar.load(name, dev, download=False)
+def placed(name, dev, log, source=None):
+    """The design placed: its own placement, else its reference, else d.place() (cached on first use). With
+    source=[], its kind ('design', 'reference', 'place') is appended to it."""
+    d = attar.load(name, dev, download=True)
+    src = source if source is not None else []
+    if 'placement' in d.present:
+        src.append('design')
+        return d, 0.0
+    if 'reference' in d.snapshots:
+        d.load_reference()
+        src.append('reference')
+        return d, 0.0
+    src.append('place')
     path = os.path.join(CACHE, name.split('/', 1)[1] + '.pt')
     if os.path.exists(path):
         s = torch.load(path, map_location=dev)
@@ -70,6 +81,7 @@ def route(d, engine, dev, kw=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('designs', nargs='*')
+    ap.add_argument('--suites', default='', help='zoo suites (after_fp/ispd2018,...): their designs (fetched if missing)')
     ap.add_argument('--engines', default='pattern,cugr')
     ap.add_argument('--out', default=os.path.join(os.path.dirname(__file__), 'results.jsonl'))
     ap.add_argument('--device', default='cuda')
@@ -78,7 +90,11 @@ def main():
     ap.add_argument('--kw', default='{}', help="the engines' keyword arguments (JSON; not pattern's)")
     ap.add_argument('--tag', default=None, help="the records' engine name with --kw (default: the engine's; not pattern's)")
     a = ap.parse_args()
-    names = [n if '/' in n else 'after_fp/ispd2015/' + n for n in (a.designs or ISPD2015)]
+    names = [n if '/' in n else 'after_fp/ispd2015/' + n for n in a.designs]
+    for s_ in filter(None, a.suites.split(',')):
+        attar.fetch(s_)
+        names += sorted(attar.zoo(s_))
+    names = names or ['after_fp/ispd2015/' + n for n in ISPD2015]
     engines = a.engines.split(',')
     kw = json.loads(a.kw)
     tag = lambda e: (a.tag or e) if e != 'pattern' else e  # noqa: E731
@@ -107,12 +123,13 @@ def main():
             continue
         log('%s' % name)
         try:
-            d, t_place = placed(name, a.device, log)
+            src = []
+            d, t_place = placed(name, a.device, log, src)
         except Exception as ex:                                  # noqa: BLE001
             log('  placement failed: %r' % ex)
             continue
         for e in todo:
-            rec = {'design': name, 'engine': tag(e), 'kw': kwe(e), 'nets': int(len(d.raw['n_ptr']) - 1), 'gpu': torch.cuda.get_device_name(0) if a.device.startswith('cuda') else 'cpu',
+            rec = {'design': name, 'engine': tag(e), 'kw': kwe(e), 'placement': src[0], 'nets': int(len(d.raw['n_ptr']) - 1), 'gpu': torch.cuda.get_device_name(0) if a.device.startswith('cuda') else 'cpu',
                    'commit': os.popen('git -C %s rev-parse --short HEAD' % ROOT).read().strip()}
             try:
                 n_rep = a.repeat if rec['nets'] < 400000 else 1
