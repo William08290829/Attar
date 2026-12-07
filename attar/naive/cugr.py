@@ -600,7 +600,8 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
                  hist=0.3, pres=1.0, pres_grow=1.15, pres_max=1000.0, maze_rounds=16, maze_iterations=10,
                  maze_margin=10, maze_grow=4, maze_states=1 << 23, maze_workers=16, maze_batches=64, stall=5,
                  maze_from_best=True, maze_patience=3, maze_stall=4, maze_slack=2.0, maze_time=None, first_zk=0,
-                 alpha=None, chunk=1 << 24, rrr_batching='hash', seed=0):
+                 alpha=None, chunk=1 << 24, rrr_batching='hash', seed=0, detour_rounds=0, detour_iterations=5,
+                 detour_ratio=0.25, detour_count=20, detour_batches=None):
     """Route every net of d at pos (default: its placement) as CUGR (see the module docstring). Returns
     (GlobalRoutes, stats); stats as attar.route.router's, where overflow_initial is the 3D overflow after the first
     pattern pass, overflow_2d / overflow_3d the final ones (2D: per direction, layers summed), iterations the
@@ -632,7 +633,11 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     in conflict-free batches as InstantGR: largest first, each into the first batch with no overlapping net box).
     seed: the hashed batches' seed (0: as always; others, for a spread of results on congested designs, where tiny
     differences grow). chunk: elements per DP chunk (memory). alpha: the trees' Prim-Dijkstra alpha (None: grt's,
-    0.3; 0.1 on the ORFS designs: wirelength -0.5 to -0.9%, WNS up to 2 ps worse)."""
+    0.3; 0.1 on the ORFS designs: wirelength -0.5 to -0.9%, WNS up to 2 ps worse).
+    detour_rounds: trunk detour rounds (CUGR 2.0's, see cugr_detour) after the negotiation, before the maze (0: off):
+    per round, in detour_batches hashed batches (None: rrr_batches), the nets over an overflowing edge get new trees
+    with their congested trunks shifted (stems growing by at most detour_ratio x the trunk's length, detour_count
+    shifts tried), then detour_iterations negotiation rounds; stops when a round finds no new lowest overflow."""
     t0 = time.time()
     dev = torch.device(device) if device is not None else d.device
     g, h3, v3, pt, gp, play, p_net, deg, ok, E = _setup(d, pos, adjustment, layers)
@@ -753,7 +758,8 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
             occ[b, y0_:y1_ + 1, x0_:x1_ + 1] = True
             out[bn[i]] = b
         return out
-    log = {'it': 0, 'ripped': [], 'pres': pres, 'mazed': [], 'best': (INF, None), 'maze_best': [], 'maze_sec': []}
+    log = {'it': 0, 'ripped': [], 'pres': pres, 'mazed': [], 'best': (INF, None), 'maze_best': [], 'maze_sec': [],
+           'detour': [], 'detour_best': []}
 
     def save():
         """The routing state (trees, their routes, the demand); history and pres are not part of it."""
@@ -771,7 +777,25 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
         if o3 < log['best'][0]:
             log['best'] = (o3, save())
 
-    tm = {'rrr': 0.0, 'maze': 0.0, 'maze_layers': 0.0}
+    tm = {'rrr': 0.0, 'maze': 0.0, 'maze_layers': 0.0, 'detour': 0.0}
+
+    def replace_trees(new):
+        """The nets new['nets'] get the trees new (net, x, y, fl, fh, parent (local), depth): their old nodes die."""
+        old = net_nodes(new['nets'])                         # (the nets' old trees: dead, net -1)
+        old_t = _h2d(old, dev)
+        st['alive'][old_t] = False
+        T['net'][old] = -1
+        n0 = len(T['x'])
+        new['parent'] = np.where(new['parent'] >= 0, new['parent'] + n0, -1)
+        for k in ('net', 'x', 'y', 'fl', 'fh', 'depth', 'parent'):
+            T[k] = np.concatenate([T[k], new[k]])
+        upd = _h2d(np.concatenate([new[k] for k in ('x', 'y', 'parent', 'net')]), dev).view(4, -1)
+        for k, v in zip(('x', 'y', 'parent', 'net'), upd):      # (new tensors: saved states share the old)
+            T[k + '_t'] = torch.cat([T[k + '_t'], v])
+        T['net_t'][old_t] = -1
+        net_index_add(np.sort(new['nets']), n0)
+        st['alive'] = torch.cat([st['alive'], torch.ones(len(new['x']), dtype=torch.bool, device=dev)])
+        sol.grow(len(T['x']))
 
     def clock():
         if dev.type == 'cuda':
@@ -832,6 +856,49 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     t_2d = time.time() - t0
     ov0, _, _ = G.overflow()
     negotiate(iterations)
+    if detour_rounds:
+        from . import cugr_detour
+        pin_info = (gp, play, p_net, ok, drv, E, L, _trees)
+        db = max(1, rrr_batches if detour_batches is None else detour_batches)
+        for dr in range(detour_rounds):
+            o3 = G.overflow()[0]
+            if o3 <= 0:
+                break
+            keep_best(o3)
+            if o3 > log['best'][0]:
+                restore(log['best'][1])
+            before = log['best'][0]
+            t_ = clock()
+            cong = cugr_detour.congestion_view(G)
+            bn_all = bad_nets()
+            hb = _hash(bn_all.astype(np.int64), 77 + dr + 1000 * seed) % db
+            n_sh = n_tr = 0
+            for b in range(db):
+                bn = bn_all[hb == b]
+                if not len(bn):
+                    continue
+                nodes = net_nodes(bn)
+                rip(bn)
+                G.costs()
+                new, (ntr, nsh) = cugr_detour.detour_trees(G, T, sol, nodes, cong, pin_info, detour_ratio,
+                                                           detour_count)
+                n_tr += ntr
+                if len(new['x']):
+                    replace_trees(new)
+                    n_sh += len(new['nets'])
+                route(bn, 1, zk)
+            tm['detour'] += clock() - t_
+            log['detour'].append((len(bn_all), n_tr, n_sh))
+            if verbose:
+                print('  cugr: detour round %d: %d nets, %d congested trunks, %d nets shifted'
+                      % (dr, len(bn_all), n_tr, n_sh))
+            if not n_sh:
+                break
+            negotiate(detour_iterations)
+            o3 = G.overflow()[0]
+            log['detour_best'].append(int(min(log['best'][0], o3)))
+            if min(log['best'][0], o3) >= before:
+                break
     log['maze_best'].append(int(min(log['best'][0], G.overflow()[0])))
     t_maze = t_low = clock()                          # (the maze's start; the time of the last new lowest overflow)
     for mr in range(maze_rounds):
@@ -867,21 +934,7 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
             t1_ = time.time(); tm['maze'] += t1_ - t_
             n_mazed += len(new['nets'])
             if len(new['x']):
-                old = net_nodes(new['nets'])                     # (the nets' old trees: dead, net -1)
-                old_t = _h2d(old, dev)
-                st['alive'][old_t] = False
-                T['net'][old] = -1
-                n0 = len(T['x'])
-                new['parent'] = np.where(new['parent'] >= 0, new['parent'] + n0, -1)
-                for k in ('net', 'x', 'y', 'fl', 'fh', 'depth', 'parent'):
-                    T[k] = np.concatenate([T[k], new[k]])
-                upd = _h2d(np.concatenate([new[k] for k in ('x', 'y', 'parent', 'net')]), dev).view(4, -1)
-                for k, v in zip(('x', 'y', 'parent', 'net'), upd):  # (new tensors: saved states share the old)
-                    T[k + '_t'] = torch.cat([T[k + '_t'], v])
-                T['net_t'][old_t] = -1
-                net_index_add(np.sort(new['nets']), n0)
-                st['alive'] = torch.cat([st['alive'], torch.ones(len(new['x']), dtype=torch.bool, device=dev)])
-                sol.grow(len(T['x']))
+                replace_trees(new)
                 route(new['nets'], 1, 0)
             rest = np.setdiff1d(bn, new['nets'])                 # nets the maze left alone: back as they were
             if len(rest):
@@ -965,7 +1018,8 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
              'trees_flute': n_flute, 'engine': 'cugr', 'nets_ripped': ripped, 'nets_mazed': log['mazed'],
              'maze_best': log['maze_best'], 'maze_seconds': log['maze_sec'],
              'tree_nodes': N, 'seconds_rrr': tm['rrr'], 'seconds_maze': tm['maze'],
-             'seconds_maze_layers': tm['maze_layers'], 'seconds_routes': time.time() - t0 - t_la}
+             'seconds_maze_layers': tm['maze_layers'], 'seconds_routes': time.time() - t0 - t_la,
+             'seconds_detour': tm['detour'], 'detour': log['detour'], 'detour_best': log['detour_best']}
     if verbose:
         print('  cugr: %d nets, %d tree nodes, WL %d um, %d vias, overflow 2D %d / 3D %d, %.2fs'
               % (stats['nets_routed'], N, stats['wirelength_um'], stats['vias'], o2, o3, stats['seconds']))
