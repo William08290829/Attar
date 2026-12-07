@@ -1,9 +1,12 @@
 """instantgr: global routing with InstantGR's flow (S. Lin, L. Xiao, J. Liu, E. F. Y. Young, "InstantGR: Scalable GPU
 parallelization for global routing", ICCAD 2024): CUGR 2.0's first two stages, each run once, on conflict-free
-batches of nets: d.global_route(engine='instantgr').
+batches of nets, then CUGR 2.0's third: d.global_route(engine='instantgr').
 
-The same inputs, trees, cost model and layer DP as attar.naive.cugr (whose building blocks it uses), so that the two
-differ only in their flow: cugr's negotiated rip-up and reroute and maze rounds against InstantGR's single passes.
+The same inputs, trees and layer DP as attar.naive.cugr (whose building blocks it uses); the cost model cugr's with CUGR 2.0's
+short (overflow) weights by default (500 x the layer's pitch / the lowest's: 100x cugr's 5; the best of the three on
+the ISPD 2015 suite, experiments/cugr_baseline), the two then differing only in their flow, cugr's negotiated rip-up
+and reroute and maze rounds against InstantGR's single passes; or InstantGR's own (cost='ispd24': the ISPD 2024
+contest's exponential overflow cost, attar.naive.instantgr_cost).
 
 1. Pattern routing: per net its tree (grt's), each edge an L-shape (or the straight wire), the layers by CUGR's DP;
    nets in conflict-free batches (no two nets of a batch near one gcell: their tree edges' boxes' borders, the gcells
@@ -14,7 +17,10 @@ differ only in their flow: cugr's negotiated rip-up and reroute and maze rounds 
    a wire over an overflowing edge ripped up together, then routed again in conflict-free batches (largest first) on
    their routing DAGs with trunk detours (attar.naive.instantgr_dag: InstantGR's regions, ratio and tracks), the DP
    picking per net its tree.
-Not yet: CUGR 2.0's third stage (maze routing on a sparsified grid).
+3. Maze routing (CUGR 2.0's third stage; InstantGR has none): the nets still over an overflowing edge ripped up
+   together, then in conflict-free batches (smallest half perimeter first, CUGR 2.0's order) each net's tree by a
+   maze on its sparsified grid over CUGR 2.0's wire cost view (attar.naive.instantgr_maze), then the layer DP on it;
+   each batch against the routes of the ones before it.
 """
 import time
 
@@ -67,16 +73,26 @@ def _batches(fp_net, fp_cell, rank, ncell, max_batches):
     return batch, nb
 
 
-def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose=True, wl=1.0, via_cost=1.5,
-                 short_cost=5.0, slope=1.0, via_area=0.1, alpha=None, detour=True, ratio=0.15, tracks=9,
-                 max_batches=1 << 20, chunk=1 << 24):
+def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose=True, cost='cugr', wl=1.0,
+                 via_cost='default', short_cost=None, slope=1.0, via_area=0.1, alpha=None, dag=True, detour=True, ratio=0.15, tracks=9,
+                 maze=True, maze_interval=10, maze_slope=0.5, maze_cells=1 << 25, max_batches=1 << 20,
+                 chunk=1 << 24):
     """Route every net of d at pos (default: its placement) with InstantGR's flow (see the module docstring). Returns
     (GlobalRoutes, stats) as attar.naive.cugr's: overflow_initial the 3D overflow after the pattern routing,
-    maze_best [the overflow after the DAG routing] (no maze), seconds_2d the pattern routing, seconds_rrr the DAG
-    routing; batches_pattern / batches_dag, nets_ripped, dag_regions / dag_shifts / dag_nets_shifted.
-    The cost model's parameters (wl, via_cost, short_cost, slope, via_area) and alpha: as cugr's. detour: the DAG
+    overflow_dag after the DAG routing, seconds_2d the pattern routing, seconds_rrr the DAG routing, seconds_maze the
+    maze routing; maze_best [the overflow after the DAG routing, after the maze];
+    batches_pattern / batches_dag / batches_maze, nets_ripped (DAG, maze), nets_mazed, dag_regions / dag_shifts /
+    dag_nets_shifted.
+    cost: 'cugr' (cugr's: wl, via_cost, short_cost, slope, via_area as cugr's; 'default': cugr's defaults, 1.5 / 5.0;
+    None: CUGR 2.0's, 8 x the lowest pitch / the tile / 500 x the layer's pitch / the lowest's; by default cugr's via
+    cost and CUGR 2.0's short cost) or 'ispd24' (InstantGR's: attar.naive.instantgr_cost; via_cost / short_cost
+    'default' or None: the ISPD 2024 benchmarks' weights, 0.8 / 1.0 gcells of wire; slope and via_area unused).
+    alpha: as cugr's.
+    detour: the DAG
     routing's trunk detours (False: the ripped up nets on their trees again); ratio / tracks: InstantGR's (the stems'
-    growth at most ratio x the trunk's length; about `tracks` shifts per region)."""
+    growth at most ratio x the trunk's length; about `tracks` shifts per region); dag: the DAG routing stage at all.
+    maze: the maze stage; maze_interval: the sparse grid's spacing (CUGR 2.0's 10); maze_slope: the wire cost view's
+    logistic slope (CUGR 2.0's 0.5); maze_cells: sparse graph cells per maze launch at most (memory)."""
     t0 = time.time()
     dev = torch.device(device) if device is not None else d.device
     g, h3, v3, pt, gp, play, p_net, deg, ok, E = _setup(d, pos, adjustment, layers)
@@ -86,10 +102,19 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     L = hi0 + 1
     pitch = np.asarray(g.get('pitch', np.ones(L)), np.float64)
     p2 = float(pitch[lo0]) if pitch[lo0] > 0 else 1.0
-    if via_cost is None:
-        via_cost = 8.0 * p2 / tile
-    if short_cost is None:
-        short_cost = 500.0 * pitch[:L] / p2
+    if cost == 'ispd24':
+        from . import instantgr_cost
+        via_cost = instantgr_cost.ISPD24_VIA if via_cost in (None, 'default') else via_cost
+        short_cost = instantgr_cost.ISPD24_SHORT if short_cost in (None, 'default') else short_cost
+    elif cost == 'cugr':
+        via_cost = 1.5 if via_cost == 'default' else via_cost
+        short_cost = 5.0 if short_cost == 'default' else short_cost
+        if via_cost is None:
+            via_cost = 8.0 * p2 / tile
+        if short_cost is None:
+            short_cost = 500.0 * pitch[:L] / p2
+    else:
+        raise ValueError("instantgr: cost is 'ispd24' or 'cugr', not %r" % (cost,))
     short_cost = np.broadcast_to(np.asarray(short_cost, np.float64), (L,)).copy()
     t_cap = time.time() - t0
     iterm, drv = grt_pin_roles(d)
@@ -107,27 +132,67 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
         hpwl[nets] = (np.maximum.reduceat(T['x'], f) - np.minimum.reduceat(T['x'], f)
                       + np.maximum.reduceat(T['y'], f) - np.minimum.reduceat(T['y'], f))
     t_tree = time.time() - t0
-    G = _Grid3D(g, h3, v3, dev, wl, via_cost, short_cost, slope, via_area)
-    G.pres = 0.0                                    # (CUGR 2.0's cost: no negotiation term)
+    G = (instantgr_cost.Grid if cost == 'ispd24' else _Grid3D)(g, h3, v3, dev, wl, via_cost, short_cost, slope,
+                                                               via_area)
+    G.pres = 0.0                                    # (no negotiation term)
     sol = _Solution(N, dev)
-    alive = torch.ones(N, dtype=torch.bool, device=dev)
+    st = {'alive': torch.ones(N, dtype=torch.bool, device=dev), 'by_net': None}
 
-    def tree_nodes(sel):
-        """The original tree nodes of the nets sel (ascending; nets not yet given a new tree)."""
-        sel = np.sort(sel)
-        a, b = nptr[sel], nptr[sel + 1]
+    def net_nodes(sel):
+        """The alive tree nodes of the nets sel, ascending."""
+        if st['by_net'] is None or st['by_net'][0] is not T['net']:
+            order = np.argsort(T['net'], kind='stable')
+            st['by_net'] = (T['net'], order, T['net'][order])
+        _, order, tn = st['by_net']
+        sel = np.asarray(sel, np.int64)
+        a, b = np.searchsorted(tn, sel, 'left'), np.searchsorted(tn, sel, 'right')
         ln = b - a
-        return np.repeat(a - np.r_[0, np.cumsum(ln)[:-1]], ln) + np.arange(int(ln.sum()))
+        if not ln.sum():
+            return np.zeros(0, np.int64)
+        return np.sort(order[np.repeat(a - np.r_[0, np.cumsum(ln)[:-1]], ln) + np.arange(int(ln.sum()))])
 
-    def batches(sel):
-        """Conflict-free batches of the nets sel, largest half perimeter first: a list of net arrays."""
+    def replace(nets_, new):
+        """The nets nets_ get the trees new (net, x, y, fl, fh, parent (local), depth; host arrays): their old nodes
+        die. Returns the new nodes' global indices (a tensor)."""
+        old = net_nodes(nets_)
+        old_t = _h2d(old, dev)
+        st['alive'][old_t] = False
+        T['net'][old] = -1
+        T['net_t'][old_t] = -1
+        n0 = len(T['x'])
+        new = dict(new)
+        new['parent'] = np.where(new['parent'] >= 0, new['parent'] + n0, -1)
+        for k in ('net', 'x', 'y', 'fl', 'fh', 'depth', 'parent'):
+            T[k] = np.concatenate([T[k], np.asarray(new[k], np.int64)])
+        upd = _h2d(np.concatenate([new[k] for k in ('x', 'y', 'parent', 'net')]).astype(np.int64), dev).view(4, -1)
+        for k, v in zip(('x', 'y', 'parent', 'net'), upd):
+            T[k + '_t'] = torch.cat([T[k + '_t'], v])
+        m = len(new['x'])
+        st['alive'] = torch.cat([st['alive'], torch.ones(m, dtype=torch.bool, device=dev)])
+        sol.grow(len(T['x']))
+        return n0 + torch.arange(m, device=dev)
+
+    def route_trees(sel):
+        """The nets sel on their present trees by the layer DP (L-shapes), committed."""
+        nodes = net_nodes(sel)
+        if not len(nodes):
+            return
+        G.costs()
+        B = _Batch(G, T, nodes, 0, 0, chunk)
+        B.run()
+        sol.store(B, B.gidx)
+        _commit(G, T, sol, B.gidx, 1)
+
+    def batches(sel, largest_first=True):
+        """Conflict-free batches of the nets sel (by their present trees), by half perimeter (largest first, or
+        smallest): a list of net arrays."""
         if not len(sel):
             return []
-        sel = sel[np.argsort(-hpwl[sel], kind='stable')]
+        sel = sel[np.argsort(-hpwl[sel] if largest_first else hpwl[sel], kind='stable')]
         rank = torch.arange(len(sel), device=dev)
         r_of = torch.full((E,), -1, dtype=torch.long, device=dev)
         r_of[_h2d(sel, dev)] = rank                                  # net -> its place in sel
-        nodes = _h2d(tree_nodes(sel), dev)
+        nodes = _h2d(net_nodes(sel), dev)
         par = T['parent_t'][nodes]
         m = par >= 0
         c, p = nodes[m], par[m]
@@ -140,7 +205,7 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
 
     def bad_nets():
         """The nets with a wire over an edge used beyond capacity, ascending."""
-        idx = torch.nonzero(alive).flatten()
+        idx = torch.nonzero(st['alive']).flatten()
         if dev.type == 'cuda' and _TRITON_DP:
             from . import cugr_triton
             bad = torch.zeros(E, dtype=torch.uint8, device=dev)
@@ -161,28 +226,23 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     # 1. pattern routing: L-shapes, conflict-free batches routed in reverse
     bl = batches(nets)
     for sel in reversed(bl):
-        nodes = tree_nodes(sel)
-        G.costs()
-        B = _Batch(G, T, nodes, 0, 0, chunk)
-        B.run()
-        sol.store(B, B.gidx)
-        _commit(G, T, sol, B.gidx, 1)
+        route_trees(sel)
     t_2d = clock() - t0
     ov0 = G.overflow()[0]
     # 2. DAG routing of the nets over an overflowing edge, all ripped up first
     t_ = clock()
     stats_dag = dict(regions=0, shifts=0, shifted=0, batches=0, ripped=0)
-    if ov0 > 0:
+    if ov0 > 0 and dag:
         ch, cv = (G.dh > G.ch).any(0), (G.dv > G.cv).any(0)
         CPH = torch.cat([torch.zeros(ny, 1, device=dev), ch.float().cumsum(1)], 1)
         CPV = torch.cat([torch.zeros(nx, 1, device=dev), cv.T.float().cumsum(1)], 1)
         of = bad_nets()
         stats_dag['ripped'] = len(of)
-        _commit(G, T, sol, _h2d(tree_nodes(of), dev), -1)
+        _commit(G, T, sol, _h2d(net_nodes(of), dev), -1)
         bd = batches(of)
         stats_dag['batches'] = len(bd)
         for sel in bd:
-            nodes = tree_nodes(sel)
+            nodes = net_nodes(sel)
             n = len(nodes)
             gi = _h2d(nodes, dev)
             par = T['parent_t'][gi]
@@ -201,35 +261,63 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
             moved = pk >= n                                           # (a copy or a pin's leaf)
             if bool(moved.any()):
                 stats_dag['shifted'] += int(torch.unique(onet[moved]).numel())
-            n0 = len(T['x'])
             newid = torch.full((D.N,), -1, dtype=torch.long, device=dev)
-            newid[pk] = n0 + torch.arange(len(pk), device=dev)
+            newid[pk] = torch.arange(len(pk), device=dev)
             p_new = torch.where(r['parent'][pk] >= 0, newid[r['parent'][pk].clamp(min=0)], -1)
             depth = torch.zeros(len(pk), dtype=torch.long, device=dev)
             anc = p_new.clone()
             while bool((anc >= 0).any()):
                 a = anc >= 0
                 depth += a.long()
-                anc = torch.where(a, p_new[(anc - n0).clamp(min=0)], -1)
-            alive[gi] = False
-            T['net'][nodes] = -1
-            T['net_t'][gi] = -1
-            new = {'net': onet, 'x': D.X[pk], 'y': D.Y[pk], 'fl': D.FL[pk], 'fh': D.FH[pk], 'parent': p_new,
-                   'depth': depth}
-            host = {k: _d2h(v) for k, v in new.items()}
-            for k in ('net', 'x', 'y', 'fl', 'fh', 'depth', 'parent'):
-                T[k] = np.concatenate([T[k], host[k]])
-            for k in ('x', 'y', 'parent', 'net'):
-                T[k + '_t'] = torch.cat([T[k + '_t'], new[k]])
-            alive = torch.cat([alive, torch.ones(len(pk), dtype=torch.bool, device=dev)])
-            sol.grow(len(T['x']))
-            ni = n0 + torch.arange(len(pk), device=dev)
+                anc = torch.where(a, p_new[anc.clamp(min=0)], -1)
+            new = {k: _d2h(v) for k, v in (('net', onet), ('x', D.X[pk]), ('y', D.Y[pk]), ('fl', D.FL[pk]),
+                                           ('fh', D.FH[pk]), ('parent', p_new), ('depth', depth))}
+            ni = replace(sel, new)
             sol.slo[ni], sol.shi[ni] = r['slo'][pk], r['shi'][pk]
             sol.l1[ni], sol.l2[ni], sol.l3[ni] = r['l1'][pk], r['l2'][pk], r['lay'][pk]
             sol.typ[ni], sol.mid[ni] = r['typ'][pk], r['mid'][pk]
             _commit(G, T, sol, ni, 1)
     t_dag = clock() - t_
+    o_dag = G.overflow()[0]
+    # 3. maze routing on the sparsified grid of the nets still over an overflowing edge, all ripped up first
+    t_ = clock()
+    stats_maze = dict(ripped=0, batches=0, mazed=0)
+    if maze and o_dag > 0:
+        from .instantgr_maze import sparse_maze_trees, wire_cost_view
+        if cost == 'ispd24':
+            wire_cost_view = lambda G, _: instantgr_cost.wire_cost_view(G)  # noqa: E731
+        of = bad_nets()
+        stats_maze['ripped'] = len(of)
+        _commit(G, T, sol, _h2d(net_nodes(of), dev), -1)
+        bm = batches(of, largest_first=False)                   # (CUGR 2.0's order: smallest first)
+        stats_maze['batches'] = len(bm)
+        count = 0
+        for sel in bm:
+            eh, ev = wire_cost_view(G, maze_slope)
+            nodes = net_nodes(sel)
+            nn = T['net'][nodes]
+            o = np.argsort(nn, kind='stable')
+            nodes, nn = nodes[o], nn[o]
+            bnd = np.r_[0, np.flatnonzero(np.diff(nn)) + 1, len(nn)]
+            jobs = []
+            for j in range(len(bnd) - 1):
+                idx = nodes[bnd[j]:bnd[j + 1]]
+                pins = idx[T['fl'][idx] <= T['fh'][idx]]
+                root = idx[T['parent'][idx] < 0][0]
+                pins = np.r_[root, pins[pins != root]]
+                jobs.append((int(nn[bnd[j]]), count + j, T['x'][pins], T['y'][pins], T['fl'][pins], T['fh'][pins]))
+            count += len(jobs)
+            new = sparse_maze_trees(G, eh, ev, jobs, via_cost, L, maze_interval, maze_cells)
+            stats_maze['mazed'] += len(new['nets'])
+            if len(new['x']):
+                replace(new['nets'], new)
+                route_trees(new['nets'])
+            rest = np.setdiff1d(sel, new['nets'])
+            if len(rest):
+                route_trees(rest)                               # (no maze tree: back on the old one)
+    t_maze = clock() - t_
     o3, o2, _ = G.overflow()
+    alive = st['alive']
     t_la = time.time() - t0
     # routes: legs and via stacks (as cugr's)
     all_idx = torch.nonzero(alive).flatten()
@@ -262,16 +350,20 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
              'nets_routed': int(routed.sum()), 'overflow_initial': ov0, 'overflow_2d': o2, 'overflow_3d': o3,
              'iterations': 0, 'la_rounds': 0, 'seconds': time.time() - t0, 'seconds_capacity': t_cap,
              'seconds_tree': t_tree - t_cap, 'seconds_2d': t_2d - t_tree, 'seconds_layers': t_la - t_2d,
-             'seconds_rrr': t_dag, 'seconds_maze': 0.0, 'seconds_maze_layers': 0.0,
+             'seconds_rrr': t_dag, 'seconds_maze': t_maze, 'seconds_maze_layers': 0.0,
              'tile': tile, 'grid': (nx, ny), 'incremental': False, 'nets_rerouted': int((deg >= 2).sum()),
-             'trees_flute': n_flute, 'engine': 'instantgr', 'maze_best': [int(o3)], 'maze_seconds': [],
+             'trees_flute': n_flute, 'engine': 'instantgr', 'cost': cost, 'maze_best': [int(o_dag), int(o3)],
+             'maze_seconds': [round(t_maze, 2)],
+             'overflow_dag': int(o_dag), 'batches_maze': stats_maze['batches'], 'nets_mazed': [stats_maze['mazed']],
              'tree_nodes': int(len(all_idx)), 'batches_pattern': len(bl), 'batches_dag': stats_dag['batches'],
-             'nets_ripped': [stats_dag['ripped']], 'dag_regions': stats_dag['regions'],
+             'nets_ripped': [stats_dag['ripped'], stats_maze['ripped']], 'dag_regions': stats_dag['regions'],
              'dag_shifts': stats_dag['shifts'], 'dag_nets_shifted': stats_dag['shifted'],
              'seconds_routes': time.time() - t0 - t_la}
     if verbose:
-        print('  instantgr: %d nets, %d + %d batches, overflow 3D %d after the pattern routing, %d after the DAG '
-              'routing (%d nets ripped up, %d regions, %d nets shifted), WL %d um, %d vias, %.2fs'
-              % (stats['nets_routed'], len(bl), stats_dag['batches'], ov0, o3, stats_dag['ripped'],
-                 stats_dag['regions'], stats_dag['shifted'], stats['wirelength_um'], stats['vias'], stats['seconds']))
+        print('  instantgr: %d nets, %d / %d / %d batches, overflow 3D %d after the pattern routing, %d after the DAG '
+              'routing (%d nets ripped up, %d regions, %d nets shifted), %d after the maze (%d nets ripped up), '
+              'WL %d um, %d vias, %.2fs (pattern %.2f, DAG %.2f, maze %.2f)'
+              % (stats['nets_routed'], len(bl), stats_dag['batches'], stats_maze['batches'], ov0, o_dag,
+                 stats_dag['ripped'], stats_dag['regions'], stats_dag['shifted'], o3, stats_maze['ripped'],
+                 stats['wirelength_um'], stats['vias'], stats['seconds'], t_2d - t_tree, t_dag, t_maze))
     return rt, stats

@@ -149,6 +149,50 @@ class DagDPTest(unittest.TestCase):
         self.assertGreater(shifted, 10)                                    # DAGs with detours among them
 
 
+class ISPD24CostTest(unittest.TestCase):
+    def test_costs(self):
+        """InstantGR's costs: a wire's per edge (wl + the overflow cost one more wire adds) and a via's (via_cost +
+        half a wire's on the lower layer's two edges), against the formulas."""
+        import math
+        from attar.naive import instantgr_cost as IC
+        rng = np.random.default_rng(3)
+        nx, ny, L = 7, 6, 4
+        horiz = [l % 2 == 1 for l in range(L)]
+        g = {'layers': (1, L - 1), 'nx': nx, 'ny': ny, 'horizontal': horiz}
+        h3 = rng.integers(0, 3, (L, ny, nx - 1)).astype(np.float32)
+        v3 = rng.integers(0, 3, (L, ny - 1, nx)).astype(np.float32)
+        short = np.array([0.0, 1.0, 2.0, 1.5])
+        G = IC.Grid(g, h3, v3, DEV, 1.0, 0.8, short, 1.0, 0.1)
+        G.dh = torch.as_tensor(rng.integers(0, 4, (L, ny, nx - 1)), dtype=torch.float32)
+        G.dv = torch.as_tensor(rng.integers(0, 4, (L, ny - 1, nx)), dtype=torch.float32)
+        G.costs()
+
+        def f(c, d):
+            return math.exp(0.5 * (d - c)) if c > 0.001 else (math.exp(1.5 * d) if d > 0 else 0.0)
+
+        def inc(l, c, d, a):
+            return min(1e12, short[l] * (f(c, d + a) - f(c, d)))
+        # a horizontal wire on layer 1, row 2, from x 1 to 5
+        want = sum(1.0 + inc(1, float(G.ch[1, 2, x]), float(G.dh[1, 2, x]), 1.0) for x in range(1, 5))
+        got = float(G.leg(torch.tensor([True]), torch.tensor([2]), torch.tensor([1]), torch.tensor([5]))[0, 1])
+        self.assertAlmostEqual(got, want, places=6)
+        # a vertical one on layer 2, column 3, from y 0 to 4
+        want = sum(1.0 + inc(2, float(G.cv[2, y, 3]), float(G.dv[2, y, 3]), 1.0) for y in range(0, 4))
+        got = float(G.leg(torch.tensor([False]), torch.tensor([3]), torch.tensor([0]), torch.tensor([4]))[0, 2])
+        self.assertAlmostEqual(got, want, places=6)
+        # the vias from layer 1 to 3 at (3, 2): layer 1's (horizontal) edges, then layer 2's (vertical)
+        v1 = 0.8 + inc(1, float(G.ch[1, 2, 2]), float(G.dh[1, 2, 2]), 0.5) + inc(1, float(G.ch[1, 2, 3]),
+                                                                              float(G.dh[1, 2, 3]), 0.5)
+        v2 = 0.8 + inc(2, float(G.cv[2, 1, 3]), float(G.dv[2, 1, 3]), 0.5) + inc(2, float(G.cv[2, 2, 3]),
+                                                                              float(G.dv[2, 2, 3]), 0.5)
+        V = G.vias(torch.tensor([3]), torch.tensor([2]))[0]
+        self.assertAlmostEqual(float(V[3] - V[1]), v1 + v2, places=6)
+        # at the border (x = 0): the one edge, a whole wire
+        v0 = 0.8 + inc(1, float(G.ch[1, 2, 0]), float(G.dh[1, 2, 0]), 1.0)
+        V = G.vias(torch.tensor([0]), torch.tensor([2]))[0]
+        self.assertAlmostEqual(float(V[2] - V[1]), v0, places=6)
+
+
 class InstantGRRouteTest(unittest.TestCase):
     def test_route_a_design(self):
         """Every multi-gcell net routed in one connected piece, every pin reached, stats as cugr's."""

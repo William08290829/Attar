@@ -75,13 +75,14 @@ def main():
     ap.add_argument('--device', default='cuda')
     ap.add_argument('--repeat', type=int, default=2, help='runs per design and engine under 400k nets (the last counts)')
     ap.add_argument('--skip-done', action='store_true', help='skip (design, engine) pairs already in --out')
-    ap.add_argument('--kw', default='{}', help="cugr's keyword arguments (JSON)")
-    ap.add_argument('--tag', default=None, help="the records' engine name for cugr with --kw (default: cugr)")
+    ap.add_argument('--kw', default='{}', help="the engines' keyword arguments (JSON; not pattern's)")
+    ap.add_argument('--tag', default=None, help="the records' engine name with --kw (default: the engine's; not pattern's)")
     a = ap.parse_args()
     names = [n if '/' in n else 'after_fp/ispd2015/' + n for n in (a.designs or ISPD2015)]
     engines = a.engines.split(',')
     kw = json.loads(a.kw)
-    tag = lambda e: (a.tag or e) if e == 'cugr' else e  # noqa: E731
+    tag = lambda e: (a.tag or e) if e != 'pattern' else e  # noqa: E731
+    kwe = lambda e: kw if e != 'pattern' else {}  # noqa: E731
     done = set()
     if a.skip_done and os.path.exists(a.out):
         for line in open(a.out):
@@ -94,11 +95,11 @@ def main():
     log('device %s (%s), engines %s, %d designs' % (a.device, torch.cuda.get_device_name(0) if a.device.startswith('cuda') else 'cpu', engines, len(names)))
     g = attar.load('after_fp/orfs_asap7/gcd', a.device, download=False); g.load_reference()
     for e in engines:                                           # warm-up: kernel compiles out of the timings
-        g.global_route(engine=e, verbose=False, **(kw if e == 'cugr' else {}))
+        g.global_route(engine=e, verbose=False, **kwe(e))
     del g
     w, _ = placed('after_fp/ispd2015/mgc_fft_1', a.device, log)   # one with a maze stage (gcd has none)
     for e in engines:
-        w.global_route(engine=e, verbose=False, **(kw if e == 'cugr' else {}))
+        w.global_route(engine=e, verbose=False, **kwe(e))
     del w
     for name in names:
         todo = [e for e in engines if (name, tag(e)) not in done]
@@ -111,13 +112,13 @@ def main():
             log('  placement failed: %r' % ex)
             continue
         for e in todo:
-            rec = {'design': name, 'engine': tag(e), 'kw': kw if e == 'cugr' else {}, 'nets': int(len(d.raw['n_ptr']) - 1), 'gpu': torch.cuda.get_device_name(0) if a.device.startswith('cuda') else 'cpu',
+            rec = {'design': name, 'engine': tag(e), 'kw': kwe(e), 'nets': int(len(d.raw['n_ptr']) - 1), 'gpu': torch.cuda.get_device_name(0) if a.device.startswith('cuda') else 'cpu',
                    'commit': os.popen('git -C %s rev-parse --short HEAD' % ROOT).read().strip()}
             try:
                 n_rep = a.repeat if rec['nets'] < 400000 else 1
                 first = None
                 for _ in range(n_rep):                           # the last run counts (the first compiles kernels)
-                    r = route(d, e, a.device, kw if e == 'cugr' else None)
+                    r = route(d, e, a.device, kwe(e))
                     first = r['wall'] if first is None else first
                 rec.update(r); rec['wall_first'] = first; rec['runs'] = n_rep
                 log('  %-8s ov %8d  WL %11d  vias %9d  %7.2fs  (maze %.2fs, %.1f GB)'
