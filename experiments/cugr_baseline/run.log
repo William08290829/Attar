@@ -1,0 +1,90 @@
+device cuda (NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition), engines ['pattern', 'cugr'], 18 designs
+after_fp/ispd2015/mgc_pci_bridge32_b
+/home/wei0829/projects/Attar/attar/gpu.py:59: UserWarning: naive.legalize: pci_bridge32 states placement rules Attar does not check (2 hard placement blockages; 3 fence regions); the result keeps only the rules it checks, so its legality is unknown
+  return fn(*args, **kw)
+  placed in 1.0s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_pci_bridge32_b.pt
+  pattern  ov    17761  WL      947325  vias    123249     1.06s  (maze 0.00s, 0.1 GB)
+  cugr     ov      177  WL      999675  vias    118615     8.20s  (maze 3.63s, 0.1 GB)
+after_fp/ispd2015/mgc_pci_bridge32_a
+/home/wei0829/projects/Attar/attar/gpu.py:59: UserWarning: naive.legalize: pci_bridge32 states placement rules Attar does not check (4 fence regions); the result keeps only the rules it checks, so its legality is unknown
+  return fn(*args, **kw)
+  placed in 0.7s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_pci_bridge32_a.pt
+  pattern  ov     5917  WL      584415  vias    114640     1.04s  (maze 0.00s, 0.1 GB)
+  cugr     ov     2073  WL      813789  vias    116144    13.00s  (maze 7.04s, 0.1 GB)
+after_fp/ispd2015/mgc_fft_a
+  placed in 0.8s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_fft_a.pt
+  pattern  ov    20364  WL      954294  vias    141625     1.10s  (maze 0.00s, 0.1 GB)
+  cugr     ov      178  WL     1088031  vias    134396    22.98s  (maze 12.22s, 0.1 GB)
+after_fp/ispd2015/mgc_fft_b
+/home/wei0829/projects/Attar/attar/gpu.py:59: UserWarning: naive.legalize: fft states placement rules Attar does not check (5 hard placement blockages); the result keeps only the rules it checks, so its legality is unknown
+  return fn(*args, **kw)
+  placed in 0.8s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_fft_b.pt
+  pattern  ov    18925  WL     1145772  vias    155540     1.08s  (maze 0.00s, 0.1 GB)
+  cugr     ov     4023  WL     1223802  vias    149330    21.43s  (maze 16.41s, 0.2 GB)
+after_fp/ispd2015/mgc_fft_1
+  pattern  ov       29  WL      652476  vias    132588     0.65s  (maze 0.00s, 0.1 GB)
+  cugr     ov        0  WL      654189  vias    124518     0.71s  (maze 0.05s, 0.1 GB)
+after_fp/ispd2015/mgc_fft_2
+  placed in 0.7s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_fft_2.pt
+  pattern  ov       12  WL      612837  vias    130051     0.55s  (maze 0.00s, 0.1 GB)
+  cugr     ov        0  WL      617535  vias    124600     0.58s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2015/mgc_des_perf_a
+/home/wei0829/projects/Attar/attar/gpu.py:59: UserWarning: naive.legalize: des_perf states placement rules Attar does not check (4 fence regions); the result keeps only the rules it checks, so its legality is unknown
+  return fn(*args, **kw)
+  placed in 1.4s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_des_perf_a.pt
+  pattern  ov    20698  WL     2792502  vias    454744     2.40s  (maze 0.00s, 0.2 GB)
+  cugr     ov    10261  WL     2878743  vias    446842    22.14s  (maze 17.01s, 0.4 GB)
+after_fp/ispd2015/mgc_des_perf_1
+  placed in 1.5s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_des_perf_1.pt
+  pattern  ov      119  WL     1845177  vias    428211     1.18s  (maze 0.00s, 0.2 GB)
+  cugr     ov        0  WL     1871016  vias    408143     2.45s  (maze 0.54s, 0.2 GB)
+after_fp/ispd2015/mgc_des_perf_b
+/home/wei0829/projects/Attar/attar/gpu.py:59: UserWarning: naive.legalize: des_perf states placement rules Attar does not check (12 fence regions); the result keeps only the rules it checks, so its legality is unknown
+  return fn(*args, **kw)
+  placed in 1.4s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_des_perf_b.pt
+  pattern  ov       44  WL     2274267  vias    429025     1.06s  (maze 0.00s, 0.2 GB)
+  cugr     ov        0  WL     2269662  vias    417032     1.39s  (maze 0.00s, 0.2 GB)
+after_fp/ispd2015/mgc_edit_dist_a
+/home/wei0829/projects/Attar/attar/gpu.py:59: UserWarning: naive.legalize: edit_dist states placement rules Attar does not check (1 fence regions); the result keeps only the rules it checks, so its legality is unknown
+  return fn(*args, **kw)
+  placed in 1.6s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_edit_dist_a.pt
+  pattern  ov   100790  WL     5857491  vias    707318     2.74s  (maze 0.00s, 0.3 GB)
+  cugr     ov    84613  WL     5721912  vias    619606     9.19s  (maze 4.29s, 0.2 GB)
+after_fp/ispd2015/mgc_matrix_mult_b
+/home/wei0829/projects/Attar/attar/gpu.py:59: UserWarning: naive.legalize: matrix_mult states placement rules Attar does not check (3 hard placement blockages; 3 fence regions); the result keeps only the rules it checks, so its legality is unknown
+  return fn(*args, **kw)
+  placed in 2.2s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_matrix_mult_b.pt
+  pattern  ov    38085  WL     3843237  vias    583167     2.31s  (maze 0.00s, 0.3 GB)
+  cugr     ov    16281  WL     4186218  vias    565692    31.42s  (maze 25.29s, 0.9 GB)
+after_fp/ispd2015/mgc_matrix_mult_c
+  placed in 2.2s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_matrix_mult_c.pt
+  pattern  ov    43303  WL     3658182  vias    568246     1.87s  (maze 0.00s, 0.3 GB)
+  cugr     ov     1222  WL     3827577  vias    554853    26.16s  (maze 15.48s, 0.5 GB)
+after_fp/ispd2015/mgc_matrix_mult_a
+/home/wei0829/projects/Attar/attar/gpu.py:59: UserWarning: naive.legalize: matrix_mult states placement rules Attar does not check (3 hard placement blockages); the result keeps only the rules it checks, so its legality is unknown
+  return fn(*args, **kw)
+  placed in 2.1s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_matrix_mult_a.pt
+  pattern  ov    28725  WL     4135095  vias    594188     2.15s  (maze 0.00s, 0.3 GB)
+  cugr     ov     1549  WL     4240206  vias    563032    32.50s  (maze 20.26s, 0.5 GB)
+after_fp/ispd2015/mgc_matrix_mult_1
+  placed in 2.1s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_matrix_mult_1.pt
+  pattern  ov     6832  WL     3448512  vias    682366     2.61s  (maze 0.00s, 0.3 GB)
+  cugr     ov        0  WL     3406431  vias    632576     9.36s  (maze 4.98s, 0.3 GB)
+after_fp/ispd2015/mgc_matrix_mult_2
+  placed in 2.1s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_matrix_mult_2.pt
+  pattern  ov      679  WL     3322191  vias    640696     2.26s  (maze 0.00s, 0.3 GB)
+  cugr     ov        0  WL     3311202  vias    606927     5.89s  (maze 2.24s, 0.3 GB)
+after_fp/ispd2015/mgc_superblue19
+  placed in 5.3s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_superblue19.pt
+  pattern  ov    10734  WL    20778960  vias   3949189    26.73s  (maze 0.00s, 1.0 GB)
+  cugr     ov        0  WL    20693377  vias   3266268    53.90s  (maze 17.83s, 1.5 GB)
+after_fp/ispd2015/mgc_superblue14
+  placed in 7.6s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_superblue14.pt
+  pattern  ov    13152  WL    30225874  vias   4989023    29.18s  (maze 0.00s, 1.0 GB)
+  cugr     ov        0  WL    29922378  vias   3987058    65.94s  (maze 32.85s, 1.7 GB)
+after_fp/ispd2015/mgc_superblue16_a
+/home/wei0829/projects/Attar/attar/gpu.py:59: UserWarning: naive.legalize: superblue16 states placement rules Attar does not check (2 fence regions); the result keeps only the rules it checks, so its legality is unknown
+  return fn(*args, **kw)
+  placed in 8.3s -> /home/wei0829/.cache/attar/placements/ispd2015/mgc_superblue16_a.pt
+  pattern  ov    47450  WL    32997981  vias   5290989    34.75s  (maze 0.00s, 1.2 GB)
+  cugr     ov     1766  WL    33032940  vias   4100064   263.73s  (maze 205.79s, 2.0 GB)
