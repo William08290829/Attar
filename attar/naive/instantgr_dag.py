@@ -19,7 +19,7 @@ picked are the net's new tree (a tree: alternatives of a slot exclude each other
 """
 import torch
 
-from .cugr import INF, _candidates, _geometry
+from .cugr import _TRITON_DP, INF, _candidates, _geometry
 
 
 def _jump(up):
@@ -236,9 +236,16 @@ class Dag:
             h = nh
         self.h = h
 
-    def run(self, G, chunk=1 << 24):
+    def run(self, G, chunk=1 << 24, triton=None, fp32=True):
         """The DP and its traceback. Returns per DAG node: picked (bool), its parent in the picked tree (-1 at roots),
-        layer, span (slo, shi), and the link to its parent: candidate type, middle, layers l1, l2."""
+        layer, span (slo, shi), the link to its parent: candidate type, middle, layers l1, l2; and cost (the least
+        below it, at its layer). triton: the Triton kernels (attar.naive.instantgr_triton; default: on CUDA), whose
+        sums and minima are single precision when fp32; else this torch path (double)."""
+        if triton is None:
+            triton = self.dev.type == 'cuda' and _TRITON_DP
+        if triton:
+            from . import instantgr_triton
+            return instantgr_triton.run(self, G, fp32)
         dev, L, N = self.dev, self.L, self.N
         X, Y, FL, FH = self.X, self.Y, self.FL, self.FH
         S_n = len(self.slot_par)

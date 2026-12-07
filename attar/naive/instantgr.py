@@ -16,13 +16,15 @@ contest's exponential overflow cost, attar.naive.instantgr_cost).
 2. DAG routing: the congestion view (a gcell edge with a layer of its direction used beyond capacity); the nets with
    a wire over an overflowing edge ripped up together, then routed again in conflict-free batches (largest first) on
    their routing DAGs with trunk detours (attar.naive.instantgr_dag: InstantGR's regions, ratio and tracks), the DP
-   picking per net its tree.
+   picking per net its tree. On CUDA one DAG of all the ripped nets (it depends on their trees and the congestion
+   view only), its DP batch by batch in Triton kernels (attar.naive.instantgr_triton) without a host sync.
 3. Maze routing (CUGR 2.0's third stage; InstantGR has none): the nets still over an overflowing edge ripped up
    together, then in conflict-free batches (smallest half perimeter first, CUGR 2.0's order) each net's tree by a
    maze on its sparsified grid over CUGR 2.0's wire cost view (attar.naive.instantgr_maze), then the layer DP on it;
    each batch against the routes of the ones before it.
 """
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import torch
@@ -241,42 +243,67 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
         _commit(G, T, sol, _h2d(net_nodes(of), dev), -1)
         bd = batches(of)
         stats_dag['batches'] = len(bd)
-        for sel in bd:
-            nodes = net_nodes(sel)
-            n = len(nodes)
+        acc = []                    # picked trees (device), into T at the end (T unchanged till then)
+
+        def dag_of(nodes):
             gi = _h2d(nodes, dev)
             par = T['parent_t'][gi]
             lp = torch.where(par >= 0, torch.searchsorted(gi, par.clamp(min=0)), -1)
             fl = torch.as_tensor(T['fl'][nodes], device=dev); fh = torch.as_tensor(T['fh'][nodes], device=dev)
-            G.costs()
             D = Dag(T['x_t'][gi], T['y_t'][gi], fl, fh, lp, CPH if detour else CPH * 0, CPV if detour else CPV * 0,
                     nx, ny, L, ratio, tracks)
-            r = D.run(G, chunk)
             stats_dag['regions'] += D.nR; stats_dag['shifts'] += D.nshift
-            # the picked trees: new nodes of their nets (the old ones die)
+            return D, gi
+
+        def picked(D, gi, r):
             pk = torch.nonzero(r['picked']).flatten()
-            onet = T['net_t'][gi[D.orig[pk]]]
-            o = torch.argsort(onet, stable=True)
-            pk, onet = pk[o], onet[o]
-            moved = pk >= n                                           # (a copy or a pin's leaf)
-            if bool(moved.any()):
-                stats_dag['shifted'] += int(torch.unique(onet[moved]).numel())
             newid = torch.full((D.N,), -1, dtype=torch.long, device=dev)
             newid[pk] = torch.arange(len(pk), device=dev)
-            p_new = torch.where(r['parent'][pk] >= 0, newid[r['parent'][pk].clamp(min=0)], -1)
-            depth = torch.zeros(len(pk), dtype=torch.long, device=dev)
-            anc = p_new.clone()
+            acc.append((T['net_t'][gi[D.orig[pk]]], pk >= len(gi), D.X[pk], D.Y[pk], D.FL[pk], D.FH[pk],
+                        torch.where(r['parent'][pk] >= 0, newid[r['parent'][pk].clamp(min=0)], -1),
+                        r['slo'][pk], r['shi'][pk], r['l1'][pk], r['l2'][pk], r['lay'][pk], r['typ'][pk], r['mid'][pk]))
+        if dev.type == 'cuda' and _TRITON_DP:
+            # one DAG of all the ripped nets (it depends on their trees and the congestion view only), routed batch
+            # by batch on the device (attar.naive.instantgr_triton)
+            from .instantgr_triton import DagRun
+            D, gi = dag_of(net_nodes(of))
+            bn = np.full(E, -1, np.int64)
+            for i, sel in enumerate(bd):
+                bn[sel] = i
+            R = DagRun(D, _h2d(bn, dev)[T['net_t'][gi[D.orig]]], len(bd))
+            for i in range(len(bd)):
+                G.costs()
+                R.route(i, G, commit=True)
+            picked(D, gi, R.result())
+        else:
+            for sel in bd:
+                D, gi = dag_of(net_nodes(sel))
+                G.costs()
+                r = D.run(G, chunk)
+                picked(D, gi, r)
+                pk = torch.nonzero(r['picked']).flatten()
+                _commit(G, {'parent_t': r['parent'], 'x_t': D.X, 'y_t': D.Y},
+                        SimpleNamespace(typ=r['typ'], mid=r['mid'], l1=r['l1'], l2=r['l2'], l3=r['lay']), pk, 1)
+        if acc:
+            # the new trees of all the batches: their nets' old nodes die
+            off = torch.as_tensor(np.r_[0, np.cumsum([len(a[0]) for a in acc])[:-1]], device=dev)
+            cols = [torch.cat([a[k] for a in acc]) for k in range(len(acc[0]))]
+            ln = torch.as_tensor([len(a[0]) for a in acc], device=dev)
+            onet, moved, X_, Y_, FL_, FH_, p_new = cols[:7]
+            p_new = torch.where(p_new >= 0, p_new + torch.repeat_interleave(off, ln), -1)
+            if bool(moved.any()):
+                stats_dag['shifted'] = int(torch.unique(onet[moved]).numel())
+            # depths by pointer jumping
+            dep = (p_new >= 0).long(); anc = p_new.clone()
             while bool((anc >= 0).any()):
                 a = anc >= 0
-                depth += a.long()
-                anc = torch.where(a, p_new[anc.clamp(min=0)], -1)
-            new = {k: _d2h(v) for k, v in (('net', onet), ('x', D.X[pk]), ('y', D.Y[pk]), ('fl', D.FL[pk]),
-                                           ('fh', D.FH[pk]), ('parent', p_new), ('depth', depth))}
-            ni = replace(sel, new)
-            sol.slo[ni], sol.shi[ni] = r['slo'][pk], r['shi'][pk]
-            sol.l1[ni], sol.l2[ni], sol.l3[ni] = r['l1'][pk], r['l2'][pk], r['lay'][pk]
-            sol.typ[ni], sol.mid[ni] = r['typ'][pk], r['mid'][pk]
-            _commit(G, T, sol, ni, 1)
+                ac = anc.clamp(min=0)
+                dep = torch.where(a, dep + dep[ac], dep)
+                anc = torch.where(a, anc[ac], -1)
+            new = {k: _d2h(v) for k, v in (('net', onet), ('x', X_), ('y', Y_), ('fl', FL_), ('fh', FH_),
+                                           ('parent', p_new), ('depth', dep))}
+            ni = replace(of, new)
+            sol.slo[ni], sol.shi[ni], sol.l1[ni], sol.l2[ni], sol.l3[ni], sol.typ[ni], sol.mid[ni] = cols[7:]
     t_dag = clock() - t_
     o_dag = G.overflow()[0]
     # 3. maze routing on the sparsified grid of the nets still over an overflowing edge, all ripped up first

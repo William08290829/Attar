@@ -149,6 +149,105 @@ class DagDPTest(unittest.TestCase):
         self.assertGreater(shifted, 10)                                    # DAGs with detours among them
 
 
+def _random_forest(rng, G, trees=1, n_lo=3, n_hi=25):
+    """Random trees on G's grid (per tree x, y, fl, fh, parent (local)) and a random congestion view (CPH, CPV)."""
+    nx, ny, L = G.nx, G.ny, G.L
+    out = []
+    for _ in range(trees):
+        n = int(rng.integers(n_lo, n_hi))
+        cells = rng.choice(nx * ny, n, replace=False)
+        parent = np.asarray([-1] + [int(rng.integers(0, v)) for v in range(1, n)])
+        fl = np.full(n, L - 1); fh = np.zeros(n, np.int64)
+        for v in [0] + [v for v in range(1, n) if rng.random() < 0.6 or not (parent == v).any()]:
+            lyr = int(rng.integers(0, 2)); fl[v] = lyr; fh[v] = lyr
+        out.append((cells % nx, cells // nx, fl, fh, parent))
+    ch = torch.as_tensor(rng.random((ny, nx - 1)) < 0.5); cv = torch.as_tensor(rng.random((ny - 1, nx)) < 0.5)
+    CPH = torch.cat([torch.zeros(ny, 1), ch.float().cumsum(1)], 1)
+    CPV = torch.cat([torch.zeros(nx, 1), cv.T.float().cumsum(1)], 1)
+    return out, CPH, CPV
+
+
+def _dag(G, forest, CPH, CPV, dev=DEV, ratio=0.5, tracks=3):
+    """The Dag of the trees of forest together, and per tree node its tree."""
+    off = np.r_[0, np.cumsum([len(t[0]) for t in forest])]
+    t = lambda k: torch.as_tensor(np.concatenate([f[k] for f in forest]), dtype=torch.long, device=dev)  # noqa: E731
+    par = torch.as_tensor(np.concatenate([np.where(f[4] >= 0, f[4] + o, -1) for f, o in zip(forest, off)]),
+                          dtype=torch.long, device=dev)
+    tree = torch.as_tensor(np.repeat(np.arange(len(forest)), np.diff(off)), dtype=torch.long, device=dev)
+    D = Dag(t(0), t(1), t(2), t(3), par, CPH.to(dev), CPV.to(dev), G.nx, G.ny, G.L, ratio=ratio, tracks=tracks)
+    return D, tree
+
+
+def _on(G, dev):
+    """A copy of the grid G on dev."""
+    import copy
+    H = copy.copy(G)
+    for k, v in vars(G).items():
+        if torch.is_tensor(v):
+            setattr(H, k, v.clone().to(dev))
+    H.dev = dev
+    return H
+
+
+def _commit_picked(G, D, r):
+    from attar.naive.cugr_triton import commit
+    from attar.naive.instantgr_triton import _Paths
+    pk = torch.nonzero(r['picked']).flatten()
+    commit(G, {'parent_t': r['parent'], 'x_t': D.X, 'y_t': D.Y},
+           _Paths(r['typ'], r['mid'], r['l1'], r['l2'], r['lay']), pk, 1)
+
+
+@unittest.skipUnless(torch.cuda.is_available() and C._TRITON_DP, 'needs CUDA and Triton')
+class DagTritonTest(unittest.TestCase):
+    def test_against_torch(self):
+        """The Triton DP (double): the torch path's least cost; its traceback a tree of that objective. Single
+        precision: within rounding."""
+        cuda = torch.device('cuda')
+        rng = np.random.default_rng(11)
+        for it in range(60):
+            G = _grid(rng, 12, 11, (4, 6, 9)[it % 3])
+            forest, CPH, CPV = _random_forest(rng, G)
+            D, _ = _dag(G, forest, CPH, CPV)
+            Dc, _ = _dag(G, forest, CPH, CPV, dev=cuda)
+            best = float(D.run(G, triton=False)['cost'][D.roots].sum())
+            Gc = _on(G, cuda)
+            for fp32 in (False, True):
+                r = {k: v.cpu() for k, v in Dc.run(Gc, triton=True, fp32=fp32).items()}
+                pk = torch.nonzero(r['picked']).flatten()
+                idx = torch.full((D.N,), -1, dtype=torch.long); idx[pk] = torch.arange(len(pk))
+                pp = torch.where(r['parent'][pk] >= 0, idx[r['parent'][pk].clamp(min=0)], -1)
+                got = _objective(G, D.X[pk], D.Y[pk], pp, r['slo'][pk], r['shi'][pk], r['typ'][pk], r['mid'][pk],
+                                 r['l1'][pk], r['l2'][pk], r['lay'][pk])
+                places = 3 if fp32 else 6
+                self.assertAlmostEqual(float(r['cost'][D.roots].sum()) / best, 1.0, places=places)
+                self.assertAlmostEqual(got / best, 1.0, places=places)
+                self.assertEqual(int((r['parent'][pk] < 0).sum()), 1)
+
+    def test_batches(self):
+        """DagRun over a forest in batches (a tree each, its demand committed after it): per batch the cost of its
+        tree's own DAG routed after the trees before it, and the same demand in the end."""
+        from attar.naive.instantgr_triton import DagRun
+        cuda = torch.device('cuda')
+        rng = np.random.default_rng(5)
+        for it in range(10):
+            G = _on(_grid(rng, 12, 11, 6), cuda)
+            G2 = _on(G, cuda)
+            forest, CPH, CPV = _random_forest(rng, G, trees=4)
+            D, tree = _dag(G, forest, CPH, CPV, dev=cuda)
+            R = DagRun(D, tree[D.orig], len(forest), fp32=False)
+            for b in range(len(forest)):
+                G.costs()
+                R.route(b, G, commit=True)
+                Db, _ = _dag(G2, forest[b:b + 1], CPH, CPV, dev=cuda)
+                G2.costs()
+                rb = Db.run(G2, triton=True, fp32=False)
+                _commit_picked(G2, Db, rb)
+                rts = D.roots[tree[D.roots] == b]
+                self.assertAlmostEqual(float(R.cost[rts].min(1).values.sum()), float(rb['cost'][Db.roots].sum()),
+                                       places=6)
+            self.assertTrue(torch.equal(G.dh, G2.dh) and torch.equal(G.dv, G2.dv))
+
+
 class ISPD24CostTest(unittest.TestCase):
     def test_costs(self):
         """InstantGR's costs: a wire's per edge (wl + the overflow cost one more wire adds) and a via's (via_cost +
