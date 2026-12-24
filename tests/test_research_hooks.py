@@ -1,12 +1,12 @@
-"""Hooks for research code: global placement's extra objective term and callback (attar.naive.global_place), and the
+"""Hooks for research code: global placement's extra objective term and callback (attar.algo.global_place), and the
 batched worst paths (TimingResult.critical_paths). On the CPU, where placement is deterministic."""
 import unittest
 
 import torch
 
 from common import SMALL, attar
-from attar import naive
-from attar.timing import sta as _sta
+from attar import algo
+from attar.eval.timing import sta as _sta
 
 
 def _cpu(name):
@@ -55,9 +55,9 @@ class GlobalPlaceHooksTest(unittest.TestCase):
 
     def test_a_zero_term_changes_nothing(self):
         d = _cpu(SMALL)
-        naive.global_place(d, **self.ARGS)
+        algo.global_place(d, **self.ARGS)
         a = d.pos.clone()
-        naive.global_place(d, extra=lambda pos: (0.0, torch.zeros_like(pos)), **self.ARGS)
+        algo.global_place(d, extra=lambda pos: (0.0, torch.zeros_like(pos)), **self.ARGS)
         self.assertTrue(torch.equal(a, d.pos))
 
     def test_a_pull_term_moves_its_cells(self):
@@ -68,7 +68,7 @@ class GlobalPlaceHooksTest(unittest.TestCase):
 
         def dist(pos):
             return float((pos[pick] - target).norm(dim=1).mean())
-        naive.global_place(d, **self.ARGS)
+        algo.global_place(d, **self.ARGS)
         base = dist(d.pos)
 
         def pull(pos):
@@ -76,7 +76,7 @@ class GlobalPlaceHooksTest(unittest.TestCase):
             delta = pos[pick] - target
             g[pick] = 0.4 * delta                                   # 0.2 x squared distance
             return float(0.2 * (delta ** 2).sum()), g
-        naive.global_place(d, extra=pull, **self.ARGS)
+        algo.global_place(d, extra=pull, **self.ARGS)
         self.assertLess(dist(d.pos), 0.5 * base)
 
     def test_the_callback_sees_every_kth_iteration_and_can_stop(self):
@@ -87,7 +87,7 @@ class GlobalPlaceHooksTest(unittest.TestCase):
             seen.append(it)
             self.assertEqual(tuple(pos.shape), tuple(d.pos.shape))
             return it >= 30
-        r = naive.global_place(d, callback=cb, callback_every=10, **self.ARGS)
+        r = algo.global_place(d, callback=cb, callback_every=10, **self.ARGS)
         self.assertEqual(seen, [0, 10, 20, 30])
         self.assertEqual(r['iterations'], 31)
 
@@ -97,7 +97,7 @@ class GlobalPlaceHooksTest(unittest.TestCase):
 
         def cb(it, pos, info):
             got[it] = info
-        r = naive.global_place(d, callback=cb, callback_every=10, **self.ARGS)
+        r = algo.global_place(d, callback=cb, callback_every=10, **self.ARGS)
         h = r['history']
         self.assertEqual(sorted(got), list(range(0, r['iterations'], 10)))
         for it, info in got.items():
@@ -114,7 +114,7 @@ class NetWeightsTest(unittest.TestCase):
 
     def setUp(self):
         self.d = _cpu(SMALL)
-        naive.global_place(self.d, **self.ARGS)
+        algo.global_place(self.d, **self.ARGS)
         ev = attar.Evaluator(self.d)
         hp = ev.hpwl_per_net()
         deg = self.d.n_ptr[1:] - self.d.n_ptr[:-1]
@@ -128,7 +128,7 @@ class NetWeightsTest(unittest.TestCase):
         def cb(it, pos):
             if change is not None and it == at:
                 change(d)
-        naive.global_place(d, callback=cb, **kw, **self.ARGS)
+        algo.global_place(d, callback=cb, **kw, **self.ARGS)
         p = d.pos.clone()
         d.n_weight.fill_(1.0)
         return p
@@ -180,7 +180,7 @@ class NetWeightsTest(unittest.TestCase):
 
     def test_bad_precond_is_refused(self):
         with self.assertRaises(ValueError):
-            naive.global_place(self.d, precond='area', **self.ARGS)
+            algo.global_place(self.d, precond='area', **self.ARGS)
 
 
 class CriticalPathsTest(unittest.TestCase):
@@ -403,8 +403,8 @@ class NamesAndPlacementTest(unittest.TestCase):
         import tempfile
         import os
         d = _cpu(GCD)
-        naive.global_place(d, max_iters=60, verbose=False, graphs=False, seed=0, snapshot='names_test')
-        naive.legalize(d, verbose=False)
+        algo.global_place(d, max_iters=60, verbose=False, graphs=False, seed=0, snapshot='names_test')
+        algo.legalize(d, verbose=False)
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, 'gcd.def')
             d.export(path)

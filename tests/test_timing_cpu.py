@@ -1,12 +1,12 @@
-"""The timer on the CPU: the delay calculation's loops stop early there (attar.timing.dmp.HOST_EARLY_EXIT) and every
+"""The timer on the CPU: the delay calculation's loops stop early there (attar.eval.timing.dmp.HOST_EARLY_EXIT) and every
 net with a driver gets its exact host tree; both must leave the results unchanged (bitwise)."""
 import unittest
 
 import torch
 
 from common import SMALL, attar
-from attar.timing import dmp
-from attar.timing.sta import Timer
+from attar.eval.timing import dmp
+from attar.eval.timing.sta import Timer
 
 
 def _cpu(name):
@@ -97,7 +97,7 @@ class ResizedInPlaceTest(unittest.TestCase):
 
 class HostDelayCalcTest(unittest.TestCase):
     def test_cpp_equals_the_pytorch_reference(self):
-        from attar.timing import dmp_host
+        from attar.eval.timing import dmp_host
         if not dmp_host.available():
             self.skipTest('no C++ delay calculation: %s' % dmp_host.error())
         d = _cpu('after_fp/orfs_asap7/aes')
@@ -115,9 +115,9 @@ class HostDelayCalcTest(unittest.TestCase):
 
 class HostActivityTest(unittest.TestCase):
     def test_cpp_activities_equal_the_pytorch_reference(self):
-        """Power's activity propagation on the CPU in C++ (attar.timing.activity_host) against the PyTorch path (its
+        """Power's activity propagation on the CPU in C++ (attar.eval.timing.activity_host) against the PyTorch path (its
         dense sweep, and its sweep over the enqueued pins: bitwise the same); float32 sums in another order."""
-        from attar.timing import activity_host
+        from attar.eval.timing import activity_host
         if not activity_host.available():
             self.skipTest('no C++ activities: %s' % activity_host.error())
         d = _cpu('after_fp/orfs_asap7/aes')

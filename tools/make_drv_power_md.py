@@ -60,7 +60,7 @@ def main():
         L += ['', '## Propagated clocks and CRPR', '',
               'ORFS\'s clock trees (TritonCTS, stage 4_cts, `tools/orfs_run_cts.sh`) timed with `set_propagated_clock` '
               '(`tools/validate_cts.py`). `d.timing()` is compared with OpenSTA\'s default (CRPR on, '
-              '`attar.timing.crpr`), `d.timing(crpr=False)` with `sta::set_crpr_enabled 0`. Errors per endpoint (ps); '
+              '`attar.eval.timing.crpr`), `d.timing(crpr=False)` with `sta::set_crpr_enabled 0`. Errors per endpoint (ps); '
               'WNS / TNS as Attar / OpenSTA; time: one re-time with CRPR (without).', '',
               '| design | clock pins | arrival err max | endpoints | CRPR on: setup MAE / max | hold MAE / max | WNS | TNS '
               '| CRPR off: setup MAE / max | WNS | Attar ms |',
@@ -81,7 +81,7 @@ def main():
     for p in sorted(x for x in glob.glob(os.path.join(VAL, 'cts_engine*.json')) if not x.endswith('_large.json')):
         eng.update(json.load(open(p)))
     if eng:
-        L += ['', '## Clock tree synthesis (`attar.naive.cts`)', '',
+        L += ['', '## Clock tree synthesis (`attar.algo.cts`)', '',
               'From ORFS\'s 3_5 placement (`tools/validate_cts_engine.py`). Agreement: OpenROAD times the DEF Attar '
               'exports (CRPR off and on). Quality: TritonCTS on the same placement through ORFS\'s CTS steps without '
               'repair_timing; both measured by OpenSTA with CRPR on. Latency and spread: the latest register clock '

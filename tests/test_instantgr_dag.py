@@ -1,4 +1,4 @@
-"""attar.naive.instantgr: the DAG layer DP against brute force (every tree its DAG holds, each by cugr's tree DP), and a
+"""attar.algo.instantgr: the DAG layer DP against brute force (every tree its DAG holds, each by cugr's tree DP), and a
 full route of a zoo design."""
 import json
 import os
@@ -8,8 +8,8 @@ import numpy as np
 import torch
 
 from common import need
-from attar.naive import cugr as C
-from attar.naive.instantgr_dag import Dag
+from attar.algo import cugr as C
+from attar.algo.instantgr_dag import Dag
 
 GCD = 'after_fp/orfs_asap7/gcd'
 DEV = torch.device('cpu')
@@ -190,8 +190,8 @@ def _on(G, dev):
 
 
 def _commit_picked(G, D, r):
-    from attar.naive.cugr_triton import commit
-    from attar.naive.instantgr_triton import _Paths
+    from attar.algo.cugr_triton import commit
+    from attar.algo.instantgr_triton import _Paths
     pk = torch.nonzero(r['picked']).flatten()
     commit(G, {'parent_t': r['parent'], 'x_t': D.X, 'y_t': D.Y},
            _Paths(r['typ'], r['mid'], r['l1'], r['l2'], r['lay']), pk, 1)
@@ -226,7 +226,7 @@ class DagTritonTest(unittest.TestCase):
     def test_batches(self):
         """DagRun over a forest in batches (a tree each, its demand committed after it): per batch the cost of its
         tree's own DAG routed after the trees before it, and the same demand in the end."""
-        from attar.naive.instantgr_triton import DagRun
+        from attar.algo.instantgr_triton import DagRun
         cuda = torch.device('cuda')
         rng = np.random.default_rng(5)
         for it in range(10):
@@ -252,7 +252,7 @@ class BatchesTest(unittest.TestCase):
     def test_against_rounds(self):
         """instantgr._batches (by events): the batches of the plain rounds (per round the nets that have the lowest
         rank in every gcell of their footprint among the nets left), with and without a cap on their number."""
-        from attar.naive.instantgr import _batches
+        from attar.algo.instantgr import _batches
 
         def rounds(fn, fc, rank, ncell, mb):
             n = len(rank)
@@ -288,7 +288,7 @@ class BatchesTest(unittest.TestCase):
 class MazeSearchTest(unittest.TestCase):
     def test_graphs(self):
         """instantgr_maze._search (its sweeps as a CUDA graph): cugr_maze._search's segments and failures."""
-        from attar.naive import cugr_maze, instantgr_maze
+        from attar.algo import cugr_maze, instantgr_maze
         cuda = torch.device('cuda')
         rng = np.random.default_rng(2)
         for it in range(5):
@@ -315,7 +315,7 @@ class ISPD24CostTest(unittest.TestCase):
         """InstantGR's costs: a wire's per edge (wl + the overflow cost one more wire adds) and a via's (via_cost +
         half a wire's on the lower layer's two edges), against the formulas."""
         import math
-        from attar.naive import instantgr_cost as IC
+        from attar.algo import instantgr_cost as IC
         rng = np.random.default_rng(3)
         nx, ny, L = 7, 6, 4
         horiz = [l % 2 == 1 for l in range(L)]

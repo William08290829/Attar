@@ -99,7 +99,7 @@ class KernelTest(unittest.TestCase):
 
 class MetricsTest(unittest.TestCase):
     def test_rmst_matches_brute_force_prim(self):
-        from attar import metrics as Mx
+        from attar.eval import metrics as Mx
         gen = torch.Generator().manual_seed(1)
         degs = torch.randint(4, 40, (60,), generator=gen)
         p = torch.rand(int(degs.sum()), 2, generator=gen) * 100
@@ -124,7 +124,7 @@ class MetricsTest(unittest.TestCase):
         self.assertTrue(torch.allclose(st[small], h[small], atol=1e-3))  # exact for <= 3 pins
 
     def test_wa_gradient_matches_autograd(self):
-        from attar import metrics as Mx
+        from attar.eval import metrics as Mx
         d = need(MEDIUM).restore('reference'); ev = attar.Evaluator(d)
         pos = d.pos.clone().requires_grad_(True)
         v_ref = d.wa_wirelength(pos, gamma=0.5); g_ref, = torch.autograd.grad(v_ref, pos)
@@ -138,7 +138,7 @@ class MetricsTest(unittest.TestCase):
         r = ev.rudy(bins=32)
         g = ev.grid(32, d.die_box[0])
         p = d.pos[ev.cell] + ev.off
-        from attar import metrics as Mx
+        from attar.eval import metrics as Mx
         lo, hi = Mx.net_bbox(p, ev.net, ev.E)
         ok = ev.deg >= 2
         sz = torch.maximum(hi - lo, torch.tensor([g.bw, g.bh], device=d.device))[ok]
@@ -154,7 +154,7 @@ class MetricsTest(unittest.TestCase):
 
 class RowGapTest(unittest.TestCase):
     def test_a_cell_in_a_row_gap_is_outside_the_rows(self):
-        from attar.rules.rails import base_rows, row_gaps
+        from attar.eval.rules.rails import base_rows, row_gaps
         d = need('after_fp/orfs_asap7/cva6')                    # rows cut around the macros: gaps between row segments
         _, ys, *_ = base_rows(d)
         g_r, g_x0, g_x1 = row_gaps(d, ys)

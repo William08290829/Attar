@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Naive GP + LG over zoo designs: legality (incl. rail parity), HPWL, displacement, time, against the kept reference.
+"""GP + LG over zoo designs: legality (incl. rail parity), HPWL, displacement, time, against the kept reference.
 usage: bench_naive.py [out.json] [zoo name ...]   (default: every design in the zoo)"""
 import json
 import os
@@ -9,7 +9,7 @@ import torch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import attar  # noqa: E402
-from attar import naive  # noqa: E402
+from attar import algo  # noqa: E402
 
 out = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1].endswith('.json') else None
 names = [a for a in sys.argv[1:] if not a.endswith('.json')] or attar.zoo()
@@ -26,10 +26,10 @@ for n in names:
     ref_name = next((s for s in ('reference', 'dreamplace_lg') if s in d.snapshots), None)
     ref = attar.load(n, dev).restore(ref_name).hpwl().item() if ref_name else None
     try:
-        g = naive.global_place(d, verbose=False)
+        g = algo.global_place(d, verbose=False)
         ev = attar.Evaluator(d)
         h0 = ev.hpwl().item()
-        st = naive.legalize(d, verbose=False)
+        st = algo.legalize(d, verbose=False)
         h1 = ev.hpwl().item()
         lg = ev.legality()
     except Exception as e:                       # noqa: BLE001

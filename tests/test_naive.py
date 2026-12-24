@@ -1,4 +1,4 @@
-"""Naive engines: global placement, legalization, rail parity."""
+"""The engines (attar.algo): global placement, legalization, rail parity."""
 import tempfile  # noqa: F401
 import unittest
 
@@ -8,9 +8,9 @@ from common import DEV, SMALL, MEDIUM, MACRO_DESIGNS, BOOKSHELF, need, attar, so
 from attar import _slow_loop  # noqa: E402
 
 
-class NaiveTest(unittest.TestCase):
+class EnginesTest(unittest.TestCase):
     def test_pava_pack_matches_sequential_abacus(self):
-        from attar.naive.lg import _pack
+        from attar.algo.lg import _pack
         import random
         random.seed(3)
         for util in (0.3, 0.7, 0.98):
@@ -34,31 +34,31 @@ class NaiveTest(unittest.TestCase):
                 self.assertEqual(out.tolist(), [float(v) for v in ref])
 
     def test_global_place_then_legalize_is_legal(self):
-        from attar import naive
+        from attar import algo
         for name in (SMALL, MACRO_DESIGNS[0]):
             d = need(name)
             self.assertNotIn('hpwl', d.capabilities())
-            r = naive.global_place(d, verbose=False)
+            r = algo.global_place(d, verbose=False)
             self.assertIn('legalize', d.capabilities())                # placement is now a fact
             self.assertLess(r['overflow'], 0.1)
-            naive.legalize(d, verbose=False)
+            algo.legalize(d, verbose=False)
             self.assertTrue(attar.Evaluator(d).legality()['legal'], name)
             self.assertIn('naive_lg', d.snapshots)
 
     def test_multi_row_height_cells_are_legalized(self):
-        from attar import naive
+        from attar import algo
         try:
             d = attar.load('after_fp/ns3k/serv', DEV, download=False)               # NS3K: 2-row flip-flops among 1-row cells
         except FileNotFoundError:
             raise unittest.SkipTest('no ns3k zoo') from None
-        naive.global_place(d, verbose=False)
-        st = naive.legalize(d, verbose=False)
+        algo.global_place(d, verbose=False)
+        st = algo.legalize(d, verbose=False)
         self.assertTrue(any(str(c).startswith('2') for c in st['classes']))
         self.assertTrue(attar.Evaluator(d).legality()['legal'])
 
 class RailTest(unittest.TestCase):
     def test_rails_follow_openroad_rules(self):
-        from attar.rules import rails as RL
+        from attar.eval.rules import rails as RL
         d = need(MEDIUM)                                          # ASAP7: VSS at the bottom of single-row cells
         I = RL.info(d)
         self.assertTrue(I['known'])
@@ -71,7 +71,7 @@ class RailTest(unittest.TestCase):
         self.assertFalse(RL.info(b)['known'])                     # Bookshelf: no rails, no constraint
 
     def test_even_height_cells_need_matching_rows(self):
-        from attar.rules import rails as RL
+        from attar.eval.rules import rails as RL
         rb = torch.tensor([RL.VDD, RL.VSS, RL.VDD, RL.VSS]); rt = torch.tensor([RL.VSS, RL.VDD, RL.VSS, RL.VDD])
         keep, flip = RL.compatible(torch.tensor([RL.VDD]), torch.tensor([RL.VDD]), torch.tensor([2]), rb, rt)
         self.assertEqual((keep | flip)[0].tolist(), [True, False, True, False])   # VDD/VDD 2-row cell: VDD rows only
@@ -79,13 +79,13 @@ class RailTest(unittest.TestCase):
         self.assertEqual((keep | flip)[0].tolist(), [True, True, True, True])      # single-row: anywhere, flipped
 
     def test_checker_catches_wrong_parity_and_lg_respects_it(self):
-        from attar import naive
+        from attar import algo
         try:
             d = attar.load('after_fp/ns3k/aes', DEV, download=False)
         except FileNotFoundError:
             raise unittest.SkipTest('no ns3k zoo') from None
-        naive.global_place(d, verbose=False)
-        naive.legalize(d, verbose=False)
+        algo.global_place(d, verbose=False)
+        algo.legalize(d, verbose=False)
         lg = attar.Evaluator(d).legality()
         self.assertTrue(lg['legal'], lg)
         hb = d.row_h.min()
@@ -94,7 +94,7 @@ class RailTest(unittest.TestCase):
         self.assertEqual(attar.Evaluator(d).legality()['wrong_rail'], 20)
 
     def test_rows_spanned_counts_partial_overlaps(self):
-        from attar.rules.rails import rows_spanned
+        from attar.eval.rules.rails import rows_spanned
         ys = torch.arange(10, dtype=torch.float32) * 0.27
         lo, hi = rows_spanned(ys, 0.27, torch.tensor([0.27 * 2 + 0.2]), torch.tensor([0.27 * 5 + 0.01]))
         self.assertEqual((lo.item(), hi.item()), (2, 6))           # bottom and top rows partly covered count
@@ -106,19 +106,19 @@ class RailTest(unittest.TestCase):
 
 class FloorplanTest(unittest.TestCase):
     def test_lp_macro_legalizer_removes_overlaps_left_by_push(self):
-        from attar import naive
-        from attar.naive.floorplan import _overlapping
+        from attar import algo
+        from attar.algo.floorplan import _overlapping
         d = need('before_fp/gsrc_hard/n50')            # at 0.8, push leaves 5 overlapping pairs here
-        naive.make_die(d, 0.8, verbose=False)
-        naive.place_io(d, mode='order', verbose=False)
-        r = naive.place_macros(d, legalizer='lp', verbose=False)
+        algo.make_die(d, 0.8, verbose=False)
+        algo.place_io(d, mode='order', verbose=False)
+        r = algo.place_macros(d, legalizer='lp', verbose=False)
         mac = d.macros; p = d.pos[mac]; core = d.core_box[0]
         self.assertTrue(r['legalizer'].startswith('lp on'), r['legalizer'])
         self.assertEqual(int(_overlapping(p, d.size[mac]).sum()), 0)
         self.assertTrue(bool(((p >= core[:2] - 1e-3) & (p + d.size[mac] <= core[2:] + 1e-3)).all()))
 
     def test_macro_placement_never_overlaps_and_floorplan_legal_says_when_it_does_not_fit(self):
-        from attar.naive.floorplan import _overlapping
+        from attar.algo.floorplan import _overlapping
         for packing in (False, True):
             for util in (0.85, 0.97):                 # 0.97: blocks this size cannot all fit
                 d = need('before_fp/gsrc_hard/n30')
@@ -134,21 +134,21 @@ class FloorplanTest(unittest.TestCase):
             self.assertFalse(r['fits_outline'])
 
     def test_packing_fits_where_gp_and_lp_do_not_and_needs_a_block_level_design(self):
-        from attar import naive
+        from attar import algo
         d = need('before_fp/gsrc_hard/n30')
-        naive.make_die(d, 0.85, verbose=False)
-        naive.place_io(d, mode='order', verbose=False)
-        r = naive.place_macros(d, packing=True, verbose=False)
+        algo.make_die(d, 0.85, verbose=False)
+        algo.place_io(d, mode='order', verbose=False)
+        r = algo.place_macros(d, packing=True, verbose=False)
         self.assertTrue(r['fits_outline'])
         self.assertEqual(r['overlapping_pairs'], 0)
         self.assertTrue(d.floorplan_legal()[0])
         with self.assertRaises(ValueError):             # rows: packing is for block-level floorplans
-            naive.place_macros(need('before_fp/orfs_asap7/tinyRocket'), packing=True)
+            algo.place_macros(need('before_fp/orfs_asap7/tinyRocket'), packing=True)
 
     def test_b_star_tree_packs_without_overlaps(self):
         import random
         import numpy as np
-        from attar.naive.bstar import shelf
+        from attar.algo.bstar import shelf
         rng = random.Random(1)
         kx = np.array([rng.randint(1, 9) for _ in range(40)]); ky = np.array([rng.randint(1, 9) for _ in range(40)])
         t = shelf(kx, ky, 30)
@@ -165,13 +165,13 @@ class FloorplanTest(unittest.TestCase):
             self.assertEqual(seen, list(range(40)))
 
     def test_io_placement_unlocks_global_placement(self):
-        from attar import naive
+        from attar import algo
         try:
             d = attar.load('before_fp/orfs_asap7/aes', DEV, download=False)        # ORFS floorplan: IO pins unplaced
         except FileNotFoundError:
             raise unittest.SkipTest('no before_fp zoo') from None
         self.assertEqual(d.missing('global_place'), ['floorplan.io'])  # aes has no macros: only the IO pins are missing
-        naive.place_io(d, verbose=False)
+        algo.place_io(d, verbose=False)
         self.assertIn('global_place', d.capabilities())
         self.assertIn('export', d.capabilities())                # export writes the IO pins
         b = d.die_box[0]
@@ -184,20 +184,20 @@ class FloorplanTest(unittest.TestCase):
         self.assertFalse(bool(same.any()))                          # no two pins on one spot
 
     def test_macro_placement_then_cells_is_legal(self):
-        from attar import naive
+        from attar import algo
         try:
             d = attar.load('before_fp/orfs_asap7/riscv32i', DEV, download=False)         # ORFS floorplan: IO pins and macros unplaced
         except FileNotFoundError:
             raise unittest.SkipTest('no 2_1 zoo') from None
         self.assertEqual(d.capabilities(), ['die_size', 'export', 'io_place', 'netlist_edit', 'plot', 'resize', 'sta', 'wirelength_model'])
-        naive.place_io(d, verbose=False)
+        algo.place_io(d, verbose=False)
         self.assertIn('macro_place', d.capabilities())
         self.assertNotIn('global_place', d.capabilities())          # macros still unplaced
-        r = naive.place_macros(d, verbose=False)
+        r = algo.place_macros(d, verbose=False)
         self.assertEqual(r['overlapping_pairs'], 0)
         self.assertIn('global_place', d.capabilities())
-        naive.global_place(d, verbose=False)
-        naive.legalize(d, verbose=False)
+        algo.global_place(d, verbose=False)
+        algo.legalize(d, verbose=False)
         self.assertTrue(attar.Evaluator(d).legality()['legal'])
         m = d.macros
         core = d.core_box[0]
@@ -229,7 +229,7 @@ class FloorplanTest(unittest.TestCase):
         edge = torch.stack([p[:, 0] - b[0], b[2] - p[:, 0], p[:, 1] - b[1], b[3] - p[:, 1]], 1).min(1).values
         self.assertLess(float(edge.abs().max()), 1e-3)
 
-    def test_naive_floorplan_writes_back_and_redistills(self):
+    def test_floorplan_writes_back_and_redistills(self):
         try:
             d = attar.load('before_fp/orfs_asap7/riscv32i', DEV, download=False)
         except FileNotFoundError:
@@ -251,14 +251,14 @@ class FloorplanTest(unittest.TestCase):
         self.assertTrue(attar.Evaluator(e).legality()['legal'])
 
     def test_macro_pins_land_on_their_tracks(self):
-        from attar import naive
+        from attar import algo
         from attar.io.lef import read_lef
         try:
             d = attar.load('before_fp/orfs_asap7/riscv32i', DEV, download=False)
         except FileNotFoundError:
             raise unittest.SkipTest('no 2_1 zoo') from None
-        naive.place_io(d, verbose=False)
-        r = naive.place_macros(d, verbose=False)
+        algo.place_io(d, verbose=False)
+        r = algo.place_macros(d, verbose=False)
         lefs, _ = read_lef(source_lefs(d))
         self.assertEqual(r['grid'], 'tracks')
         start, step = d.tracks()[('Y', 'M4')]
@@ -270,9 +270,9 @@ class FloorplanTest(unittest.TestCase):
                     self.assertEqual((y + round((b[1] + b[3]) / 2 * d.dbu) - start) % step, 0, pn)
 
     def test_sweep_line_macro_legalization(self):
-        from attar import naive
+        from attar import algo
         d = need('before_fp/mcnc/ami49')
-        r = naive.place_macros(d, legalizer='sweep', verbose=False)
+        r = algo.place_macros(d, legalizer='sweep', verbose=False)
         self.assertEqual(r['overlapping_pairs'], 0)
         self.assertTrue(r['legalizer'].startswith('sweep'))
         m = d.macros; b = d.core_box[0]
@@ -286,12 +286,12 @@ class FloorplanTest(unittest.TestCase):
         self.assertIn('export', d.capabilities())
 
     def test_pins_keep_clear_of_the_pdn(self):
-        from attar import naive
-        from attar.rules import pdn
+        from attar import algo
+        from attar.eval.rules import pdn
         d = need('after_fp/ns3k/aes')                      # NS3K: PG via stacks from the M0 rails cross the M1 pin layer
         self.assertIn('pdn', d.facts)
-        naive.global_place(d, verbose=False)
-        st = naive.legalize(d, verbose=False)
+        algo.global_place(d, verbose=False)
+        st = algo.legalize(d, verbose=False)
         dp = st['pdn_dp']
         self.assertGreater(dp['blocked_before'] + dp['mirrored_in_place'] + st['pdn']['conflicts'], 0)   # there was work
         self.assertEqual(st['pdn'].get('left', 0), 0)
@@ -322,21 +322,21 @@ class FloorplanTest(unittest.TestCase):
         self.assertGreaterEqual(float(torch.maximum(gap_x, gap_y).min()), 3.0 - 1e-3)
 
     def test_routability_driven_global_placement(self):
-        from attar import naive
+        from attar import algo
         d = need(MEDIUM)
-        gp = naive.global_place(d, routability=True, verbose=False)
+        gp = algo.global_place(d, routability=True, verbose=False)
         ra = gp['routability']
         self.assertGreater(ra['capacity_h'], 0); self.assertGreater(ra['capacity_v'], 0)
         self.assertGreaterEqual(len(ra['rounds']), 1)               # congestion was looked at
-        naive.legalize(d, verbose=False)
+        algo.legalize(d, verbose=False)
         self.assertTrue(attar.Evaluator(d).legality()['legal'])
 
     def test_pdn_repair_mirrors_only_symmetric_masters(self):
-        from attar import naive
+        from attar import algo
         d = need('after_fp/ns3k/aes')
         o0 = d.orient.clone()
-        naive.global_place(d, verbose=False)
-        st = naive.legalize(d, verbose=False)
+        algo.global_place(d, verbose=False)
+        st = algo.legalize(d, verbose=False)
         self.assertGreater(st['pdn_dp']['mirrored'] + st['pdn_dp']['mirrored_in_place'] + st['pdn'].get('mirrored', 0), 0)
         flipped = torch.nonzero(torch.isin(d.orient, torch.tensor([1, 4], device=d.device))).flatten().cpu().numpy()
         sym = d.raw['m_sym'][d.raw['c_master'][flipped]]

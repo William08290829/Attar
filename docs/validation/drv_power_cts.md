@@ -61,7 +61,7 @@ Residual slew errors (a few ps on a handful of pins) are on adder cells with tie
 
 ## Propagated clocks and CRPR
 
-ORFS's clock trees (TritonCTS, stage 4_cts, `tools/orfs_run_cts.sh`) timed with `set_propagated_clock` (`tools/validate_cts.py`). `d.timing()` is compared with OpenSTA's default (CRPR on, `attar.timing.crpr`), `d.timing(crpr=False)` with `sta::set_crpr_enabled 0`. Errors per endpoint (ps); WNS / TNS as Attar / OpenSTA; time: one re-time with CRPR (without).
+ORFS's clock trees (TritonCTS, stage 4_cts, `tools/orfs_run_cts.sh`) timed with `set_propagated_clock` (`tools/validate_cts.py`). `d.timing()` is compared with OpenSTA's default (CRPR on, `attar.eval.timing.crpr`), `d.timing(crpr=False)` with `sta::set_crpr_enabled 0`. Errors per endpoint (ps); WNS / TNS as Attar / OpenSTA; time: one re-time with CRPR (without).
 
 | design | clock pins | arrival err max | endpoints | CRPR on: setup MAE / max | hold MAE / max | WNS | TNS | CRPR off: setup MAE / max | WNS | Attar ms |
 | --- | ---: | ---: | ---: | --- | --- | --- | --- | --- | --- | ---: |
@@ -72,7 +72,7 @@ ORFS's clock trees (TritonCTS, stage 4_cts, `tools/orfs_run_cts.sh`) timed with 
 
 WNS is the worst endpoint slack (positive when every endpoint meets timing). CRPR keeps OpenSTA's pruning of launch clock pins per data pin and credits each register check at the last common pin of its launch and capture clock paths; nothing is truncated, so CRPR adds no error of its own.
 
-## Clock tree synthesis (`attar.naive.cts`)
+## Clock tree synthesis (`attar.algo.cts`)
 
 From ORFS's 3_5 placement (`tools/validate_cts_engine.py`). Agreement: OpenROAD times the DEF Attar exports (CRPR off and on). Quality: TritonCTS on the same placement through ORFS's CTS steps without repair_timing; both measured by OpenSTA with CRPR on. Latency and spread: the latest register clock pin's arrival and the spread of all of them (ps); power in mW.
 

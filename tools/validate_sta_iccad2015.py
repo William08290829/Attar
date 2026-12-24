@@ -8,6 +8,7 @@ given placement.
          orfs_runs/sta_iccad2015/<design>/early/ (the folder above it: the Late-only truth of earlier versions).
   attar: the zoo design (timing attached by tools/distill_timing.py iccad2015), timed at the same placement.
 Attar reads the Early library the zoo design carries (manifest library_min) for its min analysis, as OpenSTA's -min.
+Needs tools/distill_timing.py, which is not in the repository (as every tools/distill_*.py).
 usage: validate_sta_iccad2015.py <design> ... [--json out] [--device cuda:1]"""
 import argparse
 import json
@@ -72,7 +73,7 @@ def main():
         os.makedirs(tdir, exist_ok=True)
         ref, meta = VN.truth(design, tdir, lefs, libs, def_path, sdc, rc, libs_min=early)
         sync = torch.cuda.synchronize if dev.startswith('cuda') else (lambda: None)
-        from attar.timing.sta import Timer
+        from attar.eval.timing.sta import Timer
         T = Timer(d); res = T.run(); sync()
         sec = INF
         for _ in range(3):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Attar's global router (attar.route.global_route) against OpenROAD's (grt / FastRoute) on the same netlist and
+"""Attar's global router (attar.eval.route.global_route) against OpenROAD's (grt / FastRoute) on the same netlist and
 placement: the zoo design at its reference placement (ORFS 3_3), OpenROAD routed by tools/gr_truth.py (the flow's
 layer settings, no pin_access).
 
@@ -20,8 +20,8 @@ import torch
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import attar  # noqa: E402
-from attar import route  # noqa: E402
-from attar.rules import routing as R  # noqa: E402
+from attar.eval import route  # noqa: E402
+from attar.eval.rules import routing as R  # noqa: E402
 from gr_truth import same_adjustments, endpoints, layer_adjustments, truth  # noqa: E402
 from orfs_roundtrip import split  # noqa: E402
 from validate_sta import compare  # noqa: E402
@@ -55,7 +55,7 @@ def main():
         sel = w_r > 2 * g['tile'] / d.dbu
         rel = np.abs(w_a[sel] - w_r[sel]) / w_r[sel]
         # timing: Attar's timer on Attar's routes, and on OpenROAD's (the parasitics alone)
-        from attar.timing.sta import Timer                           # via resistance: setRC's, else the zoo's LEF cut_res
+        from attar.eval.timing.sta import Timer                           # via resistance: setRC's, else the zoo's LEF cut_res
         res_a = Timer(d, parasitics='global_routing', routes=rt).run()
         names = d.names['layers']; lv = {n: i + 1 for i, n in enumerate(names)}
         tracks, horiz = R.grt_tracks(d, g)

@@ -14,7 +14,7 @@ session, so neither side reads files. The comparison against a cold OpenSTA run 
   library, contest wire RC). Start: the zoo's `after_fp` placement.
 - Rounds, generated once by Attar and replayed on both sides:
   - **GP update**: every movable cell moves by up to 1 um in x and y, unlegalized.
-  - **DP round**: 1% of the movable cells move by up to 1 um and are legalized (`naive.legalize(cells=mask)`);
+  - **DP round**: 1% of the movable cells move by up to 1 um and are legalized (`algo.legalize(cells=mask)`);
     rounds are chained.
 - Per round, OpenROAD gets the changed instances through odb (`setOrient`, `setLocation`) and runs
   `estimate_parasitics -placement`, `sta::worst_slack -max` and `sta::total_negative_slack -max`. Attar gets `d.pos`

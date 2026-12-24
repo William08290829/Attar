@@ -1,6 +1,6 @@
 torch>=2.0
 numpy
-scipy
+scipy>=1.10
 matplotlib
 huggingface_hub>=0.20
 zstandard

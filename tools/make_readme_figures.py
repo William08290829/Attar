@@ -5,7 +5,7 @@
   proxy_agreement.png               how often routed WL moves the same way as HPWL, by HPWL gap (pa_pdn, spec 7.1)
   speed_vs_openroad.png             timing in the placement loop, Attar GPU vs OpenROAD kept warm
                                     (docs/validation/speed_vs_openroad.md)
-  gallery/*.png                     what the Evaluator sees, on designs placed by attar.naive (run with
+  gallery/*.png                     what the Evaluator sees, on designs placed by attar.algo (run with
                                     --gallery [name ...]: all, or those figures, e.g. --gallery eval_grov; needs the
                                     zoo and a GPU)"""
 import io
@@ -138,7 +138,7 @@ def attar_vs_tools(mode):
     # tools/bench_loop_vs_openroad.py); the larger designs (57k-121k cells and up), as the README says
     cards = [('Global routing', ('0.9%', 'wirelength error'), ('7–22×', 'faster than OpenROAD')),
              ('Timing, placement', ('0.33%', 'max WNS error'), ('21–54×', 'faster in a placement loop')),
-             ('Timing, global routes', ('exact', "on OpenROAD's routes"), ('7–16×', 'faster in a routing loop')),
+             ('Timing, global routes', ('exact', "on OpenROAD's routes"), ('6.5–16×', 'faster in a routing loop')),
              ('Power', ('0.06%', 'max power error'), ('1.4–2.8×', 'faster in a placement loop'))]
     fig = plt.figure(figsize=(9.6, 5.0), dpi=200)
     fig.patch.set_facecolor(t['surface'])
@@ -244,7 +244,7 @@ def timing_map(d, path, title, sec, bins=180):
 
 
 def gallery(only=()):
-    """What the Evaluator sees, one view per figure (attar.viz tiles), from real runs of attar.naive:
+    """What the Evaluator sees, one view per figure (attar.viz tiles), from real runs of attar.algo:
       eval_grov         cva6 (ASAP7) placed: global-routing load on OpenROAD's gcells (d.gr_overflow)
       eval_timing       cva6 (ASAP7) placed: the worst setup slack per tile (d.timing().pin_slack())
       eval_placed       the same global placement legalized by attar (default: pins kept reachable): legal, rails and
@@ -253,7 +253,7 @@ def gallery(only=()):
     sys.path.insert(0, ROOT)
     import time
     import attar
-    from attar import naive
+    from attar import algo
     out = os.path.join(IMG, 'gallery')
     os.makedirs(out, exist_ok=True)
 
@@ -284,13 +284,13 @@ def gallery(only=()):
     if not only or 'eval_placed' in only:
         d = attar.load('after_fp/ns3k_pl_u80/ariane136', 'cuda')
         ev = attar.Evaluator(d)
-        _, gp_sec = quiet(lambda: naive.global_place(d))
+        _, gp_sec = quiet(lambda: algo.global_place(d))
         p0, o0 = d.pos.clone(), d.orient.clone()
-        _, sec = quiet(lambda: naive.legalize(d, pin_access=False))
+        _, sec = quiet(lambda: algo.legalize(d, pin_access=False))
         n = ev.pin_access()['blocked_pins']
         d.pos, d.orient = p0, o0
         d.update_orient()
-        _, sec = quiet(lambda: naive.legalize(d))
+        _, sec = quiet(lambda: algo.legalize(d))
         lg = ev.legality()
         save(d, 'eval_placed', 'ariane136    legalized (%.1f s)' % sec)
         print('   legality', lg, '| unreachable pins: %d with dpl\'s rule only, %d by default'

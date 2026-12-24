@@ -1,11 +1,11 @@
-"""Incremental legalization, detailed placement and the displacement metric (attar/naive/lg.py, attar/naive/dp.py)."""
+"""Incremental legalization, detailed placement and the displacement metric (attar/algo/lg.py, attar/algo/dp.py)."""
 import unittest
 
 import torch
 
 from common import attar  # noqa: F401  (puts the checkout on the path)
-from attar import naive
-from attar.naive.dp import SKIP_NETS
+from attar import algo
+from attar.algo.dp import SKIP_NETS
 from common import SMALL, need
 
 
@@ -33,7 +33,7 @@ class TestIncrementalLegalize(unittest.TestCase):
     def test_legal_input_unchanged(self):
         d = _placed(SMALL)
         p0, o0 = d.pos.clone(), d.orient.clone()
-        st = naive.legalize(d, verbose=False)
+        st = algo.legalize(d, verbose=False)
         self.assertEqual(st['mode'], 'incremental')
         self.assertEqual(st['moved_cells'], 0)
         self.assertTrue(torch.equal(d.pos, p0))
@@ -49,7 +49,7 @@ class TestIncrementalLegalize(unittest.TestCase):
         q[pick, 0] += float(d.row_site_w.min()) * 7
         q[pick, 1] += float(d.row_h.min())
         d.pos = q.clone()
-        st = naive.legalize(d, cells=pick, verbose=False)
+        st = algo.legalize(d, cells=pick, verbose=False)
         self.assertEqual(st['mode'], 'incremental')
         ev = attar.Evaluator(d)
         self.assertTrue(ev.legality()['legal'])
@@ -59,8 +59,8 @@ class TestIncrementalLegalize(unittest.TestCase):
 
     def test_global_on_unplaced(self):
         d = need(SMALL)
-        naive.global_place(d, verbose=False)
-        st = naive.legalize(d, verbose=False)
+        algo.global_place(d, verbose=False)
+        st = algo.legalize(d, verbose=False)
         self.assertEqual(st['mode'], 'global')
         self.assertTrue(attar.Evaluator(d).legality()['legal'])
 
@@ -85,7 +85,7 @@ class TestDetailedPlace(unittest.TestCase):
         for op, xonly in (('gs', False), ('vs', False), ('ro', True), ('flip', True)):
             d.restore('naive_lg')
             before = _costed_hpwl(d, xonly)
-            st = naive.detailed_place(d, ops=(op,), verbose=False)
+            st = algo.detailed_place(d, ops=(op,), verbose=False)
             self.assertTrue(st['legal'])
             self.assertTrue(attar.Evaluator(d).legality()['legal'])
             # batches share no costed net: the claimed gain is the measured one
@@ -94,9 +94,9 @@ class TestDetailedPlace(unittest.TestCase):
 
     def test_needs_legal_input(self):
         d = need(SMALL)
-        naive.global_place(d, verbose=False)
+        algo.global_place(d, verbose=False)
         with self.assertRaises(RuntimeError):
-            naive.detailed_place(d, verbose=False)
+            algo.detailed_place(d, verbose=False)
 
     def test_pdn_heavy_design_in_little_memory(self):
         # ispd19_test4: M2 PG stripes a whole chip high over the cells' pins. The PDN index used to make every bin
@@ -106,7 +106,7 @@ class TestDetailedPlace(unittest.TestCase):
         self.assertTrue(d.place(verbose=False)['legal'])
         if d.device.type == 'cuda':
             torch.cuda.synchronize(d.device); torch.cuda.reset_peak_memory_stats(d.device)
-        st = naive.detailed_place(d, verbose=False)
+        st = algo.detailed_place(d, verbose=False)
         self.assertTrue(st['legal'])
         self.assertLess(st['hpwl_after'], st['hpwl_before'])
         if d.device.type == 'cuda':
@@ -117,7 +117,7 @@ class TestFill(unittest.TestCase):
     def test_run_search_equals_a_whole_chip_window(self):
         # the single-row search over free runs finds spots exactly as near as the dense search with a window over the
         # whole chip: random rows (offsets, lengths), fixed blocks, placed cells (overlaps allowed) and rail tables
-        from attar.naive.space import _Space
+        from attar.algo.space import _Space
         g = torch.Generator().manual_seed(0)
         R, hb, sw = 14, 1.2, 0.2
         f64 = torch.float64
@@ -138,7 +138,7 @@ class TestFill(unittest.TestCase):
             gtab = torch.rand(3, R, generator=g) < 0.6
             gtab[2] = False                                                  # a rail group no row allows
             gid = torch.randint(0, 3, (n,), generator=g)
-            from attar.naive.space import _nearest_row
+            from attar.algo.space import _nearest_row
             c1, x1, r1 = sp.best_free_1row(sp.free_runs(P), gx, gy, w, (gtab, gid))
             c0, _, _ = sp.best_free(P, gx, gy, _nearest_row(sp.ys, gy), torch.ones(n, dtype=torch.long), w, (gtab, gid),
                                     None, None, R, sp.S)
@@ -155,7 +155,7 @@ class TestFill(unittest.TestCase):
         mv = torch.nonzero(d.movable).flatten()[:60]
         d.pos[mv] = d.pos[mv].new_tensor([float(d.die_box[0, 2]) + 5.0, float(d.die_box[0, 3]) + 5.0])   # past a corner
         self.assertFalse(attar.Evaluator(d).legality()['legal'])
-        st = naive.legalize(d, incremental=True, verbose=False)
+        st = algo.legalize(d, incremental=True, verbose=False)
         self.assertEqual(st['unplaced'], 0)
         self.assertTrue(attar.Evaluator(d).legality()['legal'])
 
@@ -164,7 +164,7 @@ class TestPdnIndex(unittest.TestCase):
     def test_hits_equal_brute_force_for_any_box_size(self):
         # long stripes next to small vias; query boxes from 0.01 to 50 um, larger and smaller than the bins (the
         # index used to look only in the bins of a box's corners and missed blockages under a wide box's middle)
-        from attar.rules import pdn
+        from attar.eval.rules import pdn
         d = need(SMALL)
         dbu = d.dbu
         g = torch.Generator().manual_seed(0)
@@ -191,9 +191,9 @@ class TestPdnIndex(unittest.TestCase):
             self.assertTrue(torch.equal(ix.hits(boxes.to(d.device), lay.to(d.device)).cpu(), truth))
 
     def test_spacing_index_is_euclidean(self):
-        # attar.rules.pin_access: a box hits a shape of its layer closer than g, measured between the rectangles
+        # attar.eval.rules.pin_access: a box hits a shape of its layer closer than g, measured between the rectangles
         # (corner to corner Euclidean), for any box size, stripes included
-        from attar.rules import pin_access as PA
+        from attar.eval.rules import pin_access as PA
         d = need(SMALL)
         dbu = d.dbu
         g = torch.Generator().manual_seed(1)
@@ -227,13 +227,13 @@ class TestPinAccessPlacement(unittest.TestCase):
         # and the detailed placer clear them, legal, for a fraction of a percent of HPWL
         d = need('after_fp/ns3k/aes')
         ev = attar.Evaluator(d)
-        naive.global_place(d, verbose=False)
+        algo.global_place(d, verbose=False)
         p0, o0 = d.pos.clone(), d.orient.clone()
         res = {}
         for pa in (False, True):
             d.pos = p0.clone(); d.orient = o0.clone(); d.update_orient()
-            naive.legalize(d, verbose=False, pin_access=pa)
-            naive.detailed_place(d, verbose=False, pin_access=pa)
+            algo.legalize(d, verbose=False, pin_access=pa)
+            algo.detailed_place(d, verbose=False, pin_access=pa)
             res[pa] = (ev.pin_access()['blocked_pins'], float(ev.hpwl()), ev.legality()['legal'])
         self.assertGreater(res[False][0], 20)
         self.assertLessEqual(res[True][0], res[False][0] // 10)
@@ -246,15 +246,15 @@ if __name__ == '__main__':
 
 
 class TestAbacus(unittest.TestCase):
-    """naive.legalize(method='abacus'): the C++ Abacus on synthetic segments, and legal results on real designs."""
+    """algo.legalize(method='abacus'): the C++ Abacus on synthetic segments, and legal results on real designs."""
 
     def setUp(self):
-        from attar.naive import abacus
+        from attar.algo import abacus
         if not abacus.available():
             self.skipTest('no g++: %s' % abacus.error())
 
     def test_cluster_collapse_and_obstacles(self):
-        from attar.naive.abacus import solve_class
+        from attar.algo.abacus import solve_class
         f = lambda *v: torch.tensor(v, dtype=torch.float64)  # noqa: E731
         # one band, two segments [0, 10) and [20, 40) (an obstacle in between); three cells of width 2 all aiming at
         # x = 30 (their left edges): one cluster at the mean of 30, 30 - 2, 30 - 4, i.e. from 28
@@ -276,17 +276,17 @@ class TestAbacus(unittest.TestCase):
         from attar import Evaluator
         for name in (SMALL, 'after_fp/orfs_asap7/riscv32i'):
             d = need(name)
-            naive.global_place(d, verbose=False, seed=0, max_iters=300)
+            algo.global_place(d, verbose=False, seed=0, max_iters=300)
             d.snapshot('gp_abacus_test')
-            st = naive.legalize(d, verbose=False, method='abacus')
+            st = algo.legalize(d, verbose=False, method='abacus')
             self.assertEqual(st['method'], 'abacus')
             self.assertTrue(Evaluator(d).legality()['legal'], name)
             p1 = d.pos.clone()
             d.restore('gp_abacus_test')
-            self.assertEqual(naive.legalize(d, verbose=False)['method'], 'abacus')     # the default
+            self.assertEqual(algo.legalize(d, verbose=False)['method'], 'abacus')     # the default
             self.assertTrue(torch.equal(d.pos, p1))
         with self.assertRaises(ValueError):
-            naive.legalize(d, verbose=False, method='nope')
+            algo.legalize(d, verbose=False, method='nope')
 
 
 class TestDeterministicGlobalPlace(unittest.TestCase):
@@ -304,7 +304,7 @@ class TestDeterministicGlobalPlace(unittest.TestCase):
         out = []
         for _ in range(2):
             d = attar.load(SMALL, 'cuda', download=False)
-            naive.global_place(d, verbose=False, seed=0, deterministic=True)
+            algo.global_place(d, verbose=False, seed=0, deterministic=True)
             out.append(d.pos.clone())
         self.assertTrue(torch.equal(out[0], out[1]))
 
@@ -342,7 +342,7 @@ class TestDeterministicGlobalPlace(unittest.TestCase):
                     s = d.timing(pos).net_slack()
                     seen.append(int(torch.isfinite(s).sum()))
                     d.n_weight = base * torch.where(torch.isfinite(s) & (s < 0), 3.0, 1.0).to(base.dtype)
-            naive.global_place(d, verbose=False, seed=0, deterministic=True, callback=cb)
+            algo.global_place(d, verbose=False, seed=0, deterministic=True, callback=cb)
             self.assertTrue(seen)
             out.append(d.pos.clone())
         self.assertTrue(torch.equal(out[0], out[1]))

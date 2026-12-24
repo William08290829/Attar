@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Attar's design rule checks (attar.timing.drv: max slew, capacitance, fanout) against OpenSTA in OpenROAD, on the same
+"""Attar's design rule checks (attar.eval.timing.drv: max slew, capacitance, fanout) against OpenSTA in OpenROAD, on the same
 netlist, placement and parasitics estimate.
 
 Per zoo design of after_fp/orfs_<platform> (its reference placement is ORFS's 3_3_place_gp):

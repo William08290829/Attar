@@ -1,4 +1,4 @@
-"""Global routes, their parasitics (attar.timing.grpar) and the global router (attar.route).
+"""Global routes, their parasitics (attar.eval.timing.grpar) and the global router (attar.eval.route).
 The OpenROAD comparisons need orfs_runs/gr_par/<design> (tools/gr_truth.py) and skip without it."""
 import json
 import os
@@ -8,9 +8,9 @@ import numpy as np
 
 from common import MEDIUM, RUNS, need
 
-from attar import route
-from attar.rules import routing as R
-from attar.timing import grpar
+from attar.eval import route
+from attar.eval.rules import routing as R
+from attar.eval.timing import grpar
 
 GCD = 'after_fp/orfs_asap7/gcd'
 TRUTH = os.path.join(RUNS, 'gr_par', 'gcd')
@@ -150,7 +150,7 @@ class OpenROADRoutesTest(unittest.TestCase):
 
     def test_trees_match_openroad(self):
         # the router's trees = stt::report_pd_tree on the input grt builds (orfs_runs/tree_check/tree_check.py)
-        from attar.route.router import _net_branches, grt_pin_roles, pins_from_ir
+        from attar.eval.route.router import _net_branches, grt_pin_roles, pins_from_ir
         path = os.path.join(RUNS, 'tree_check', 'or_asap7_gcd.txt')
         if not os.path.exists(path):
             self.skipTest('no OpenROAD trees (orfs_runs/tree_check/tree_check.py asap7/gcd)')
@@ -192,7 +192,7 @@ class OpenROADRoutesTest(unittest.TestCase):
         self.assertTrue(((tg == rt.pin_grid).all(1) | ~found).all())
 
     def test_slacks(self):
-        from attar.timing.sta import Timer
+        from attar.eval.timing.sta import Timer
         rt, _ = self.routes()
         res = Timer(self.d, parasitics='global_routing', routes=rt).run()
         tu = self.t['time_unit_ps']
@@ -214,7 +214,7 @@ class RouterTest(unittest.TestCase):
     def test_pattern_costs_on_a_non_square_grid(self):
         """Both pattern costs are computed for every branch; a mid on its own axis must not index past the other one."""
         import torch
-        from attar.route.router import _Grid2D
+        from attar.eval.route.router import _Grid2D
         for nx, ny in ((7, 3), (3, 7)):
             G = _Grid2D(torch.ones(ny, nx - 1), torch.ones(nx, ny - 1), 'cpu')
             seg = torch.tensor([[0, 0, nx - 1, ny - 1]])
@@ -229,7 +229,7 @@ class RouterTest(unittest.TestCase):
         """d.timing(routes=other) on the kept timer (Timer.set_routes) equals a new timer on those routes, bit for
         bit, redoing only the nets whose route or pins changed; and back to the first routes, the first result."""
         import torch
-        from attar.timing.sta import Timer
+        from attar.eval.timing.sta import Timer
         d = need(MEDIUM)
         d.load_reference()
         r1, _ = route.global_route(d, verbose=False)
@@ -278,7 +278,7 @@ class RouterTest(unittest.TestCase):
 
     def test_check_tree(self):
         # pd_edges(check=True) = stt::SteinerTreeBuilder::checkTree on the same trees
-        from attar.timing import steiner_big
+        from attar.eval.timing import steiner_big
         rng = np.random.default_rng(2)                          # rejections are rare: ~1 in 1000 such nets
         sizes = rng.integers(20, 60, 2000)
         ptr = np.concatenate([[0], np.cumsum(sizes)])
@@ -320,6 +320,29 @@ class RouterTest(unittest.TestCase):
             ref = json.load(open(os.path.join(TRUTH, 'truth.json')))['gr_wl_um']
             self.assertLess(abs(st['wirelength_um'] - ref) / ref, 0.1)
 
+
+
+class CapacityTest(unittest.TestCase):
+    def test_capacity_paths(self):
+        """capacity's numpy, one-shot GPU and batched GPU paths (batches of 7 and 500 shapes, macros and special nets
+        included) give the same capacities."""
+        import attar
+        import torch
+        if not torch.cuda.is_available():
+            self.skipTest('no GPU')
+        for name in (GCD, 'after_fp/orfs_asap7/riscv32i'):
+            try:
+                d = attar.load(name, 'cuda', download=False)
+            except FileNotFoundError:
+                continue
+            try:
+                d.require('global_route')
+            except Exception:
+                d.load_reference()
+            ref = R.capacity(d, chunk=0)
+            for c in (-1, 7, 500):
+                _, h3, v3 = R.capacity(d, chunk=c)
+                self.assertTrue(np.array_equal(h3, ref[1]) and np.array_equal(v3, ref[2]), (name, c))
 
 if __name__ == '__main__':
     unittest.main()

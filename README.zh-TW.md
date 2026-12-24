@@ -9,7 +9,7 @@
 [![PyTorch](https://img.shields.io/badge/PyTorch-CUDA-d99a1e?style=flat-square)](https://pytorch.org)
 [![PyPI Downloads](https://static.pepy.tech/personalized-badge/attar?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/attar)
 [![Validated](https://img.shields.io/badge/validated%20against-OpenROAD-8f6a3f?style=flat-square)](https://github.com/RayChang987/Attar/blob/main/docs/features.md#evaluators)
-[![Tests](https://img.shields.io/badge/tests-217%20passing-5f7f1e?style=flat-square)](https://github.com/RayChang987/Attar/tree/main/tests)
+[![Tests](https://img.shields.io/badge/tests-333%20passing-5f7f1e?style=flat-square)](https://github.com/RayChang987/Attar/tree/main/tests)
 [![License](https://img.shields.io/badge/license-MIT-a8946f?style=flat-square)](https://github.com/RayChang987/Attar/blob/main/LICENSE)
 
 [English](README.md) &nbsp;·&nbsp; **繁體中文** &nbsp;·&nbsp; [简体中文](README.zh-CN.md)
@@ -53,7 +53,7 @@ cva6 的 WNS 由 -195 ps 改善至 -75 ps，僅需 2.2 秒。</sub>
 
 無論是你的程式碼或 AI agent 提出的點子，都能在數秒內驗證，不必等一整夜的 P&R；而且數字可信：每項指標都在同一份擺置上，和它所替代的工具比對過。
 
-<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/attar_vs_tools.png" alt="Four cards, accuracy in dark and speed in orange. Global routing: 0.9% wirelength error, 7-22x faster than OpenROAD. Timing with placement parasitics: 0.33% max WNS error, 21-54x faster in a placement loop. Timing on global routes: exact on OpenROAD's routes, 7-16x faster in a routing loop. Power: 0.06% max error, 1.4-2.8x faster in a placement loop" width="860"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/attar_vs_tools.png" alt="四張卡片，深色為精度、橘色為速度。全域繞線：線長誤差 0.9%，比 OpenROAD 快 7-22 倍。擺置寄生時序：最大 WNS 誤差 0.33%，在擺置迴圈中快 21-54 倍。全域繞線上的時序：在 OpenROAD 的繞線上完全一致，在繞線迴圈中快 6.5-16 倍。功耗：最大誤差 0.06%，在擺置迴圈中快 1.4-2.8 倍" width="860"></p>
 
 <p align="center"><sub>深色是精度、橘色是速度，在較大的設計上對照 OpenROAD 與 OpenSTA；HPWL、合法性、pin access 與設計規則也都驗證過。<a href="https://github.com/RayChang987/Attar/blob/main/docs/overview.md">量測方法</a>（英文）。</sub></p>
 
@@ -64,14 +64,14 @@ cva6 的 WNS 由 -195 ps 改善至 -75 ps，僅需 2.2 秒。</sub>
 
 ## 內容總覽
 
-<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/roadmap.svg" alt="三張卡片的路線圖。資料：zoo 內 262 個設計。引擎（已完成）：晶片尺寸、區塊緊密排列（packing）、巨集擺置、IO 擺置、全域擺置、合法化、PDN 感知優化、細部擺置、時脈樹合成、全域繞線（含 maze 階段）、增量重新繞線、閘尺寸調整、緩衝器插入與複製、移除緩衝器；尚未：合法化時考慮 LEF 的 edge spacing 與 row type、延遲平衡時脈樹。評估（已完成）：HPWL、Steiner 線長、合法性（標出未檢查的規則）、位移、密度溢位、RUDY、全域繞線溢位、pin access、setup/hold 時序、GR 寄生、增量重新計算時序、傳播時脈與 CRPR、slew／電容／fanout 限制、功耗。留給你的 P&R 工具：PDN 合成、細部繞線、繞線 DRC、sign-off" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/roadmap.svg" alt="三張卡片的路線圖。資料：zoo 內 262 個設計：擺置用的競賽基準 ISPD 2005（8）、ISPD 2015（20）、ISPD 2018（10）、ISPD 2019（10）、ISPD 2024（5）、ICCAD 2015（8）、ICCAD 2025（13）、GSRC placement（4）；floorplan 用的 MCNC（10）、GSRC blocks（12）、IBM-HB+（28）；ASAP7（擺置 15、floorplan 5）、Nangate45（8 與 8）、NS3K（擺置 98）。引擎（已完成）：晶片尺寸、區塊緊密排列（packing）、巨集擺置、IO 擺置、全域擺置、合法化、PDN 感知優化、細部擺置、時脈樹合成、全域繞線（含 maze 階段）、增量重新繞線、閘尺寸調整、緩衝器插入與複製、移除緩衝器；尚未：合法化時考慮 LEF 的 edge spacing 與 row type、延遲平衡時脈樹。評估（已完成）：HPWL、Steiner 線長、合法性（標出未檢查的規則）、位移、密度溢位、RUDY、全域繞線溢位、pin access、setup/hold 時序、GR 寄生、增量重新計算時序、傳播時脈與 CRPR、slew／電容／fanout 限制、功耗。留給你的 P&R 工具：PDN 合成、細部繞線、繞線 DRC、sign-off" width="100%"></p>
 
 所有引擎與評估器，以及它們對比 OpenROAD 與 OpenSTA 的精確度：
-[docs/features.md](https://github.com/RayChang987/Attar/blob/main/docs/features.md).
+[docs/features.md](https://github.com/RayChang987/Attar/blob/main/docs/features.md)（英文）。
 
 ## 運作方式
 
-<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/flow.svg" alt="來源（LEF/DEF、Bookshelf、YAL、GSRC blocks）被濃縮成 Attar IR 並以 Design 載入 GPU；attar.naive 移動它並補上資訊，Evaluator 負責量測；export 輸出 DEF 給你自己的流程（OpenROAD、Innovus、ICC2 等）" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/flow.svg" alt="來源（LEF/DEF、Bookshelf、YAL、GSRC blocks）被濃縮成 Attar IR 並以 Design 載入 GPU；attar.algo 移動它並補上資訊，Evaluator 負責量測；export 輸出 DEF 給你自己的流程（OpenROAD、Innovus、ICC2 等）" width="100%"></p>
 
 Attar 如同量產流程，在電源網格（power grid）處將實體設計一分為二：
 
@@ -86,8 +86,8 @@ Attar 如同量產流程，在電源網格（power grid）處將實體設計一�
   ✅ cell_geometry     lef             12420 cells (12009 movable, 0 macros), 56 masters
   ✅ pdn               def             1815 wire and 4785 via shapes on M1, M2, M3
   ...
-  ❌ placement         12009 movable cells unplaced
-  -> 只缺擺置：擺置設計後執行 d.export("out.def")
+  ❌ placement         12009 movable cells unplaced  (snapshots: reference)
+  -> only a placement is missing: place the design (or restore a snapshot), then d.export("out.def")
 ```
 
 文件：[一頁總覽](https://github.com/RayChang987/Attar/blob/main/docs/overview.md) ·
@@ -108,7 +108,7 @@ Attar 如同量產流程，在電源網格（power grid）處將實體設計一�
 </tr>
 <tr>
 <td width="50%"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/gallery/eval_grov.png" alt="cva6 擺置後，依 OpenROAD gcell 的全域繞線負載著色"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/gallery/eval_timing.png" alt="cva6 after placement: each tile colored by the worst setup slack of its cells, from pale (above 0) to deep red (WNS -179 ps)"></td>
+<td width="50%"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/gallery/eval_timing.png" alt="cva6 擺置後：每個區塊依其 cell 的最差 setup slack 著色，從淺色（大於 0）到深紅（WNS -179 ps）"></td>
 </tr>
 <tr>
 <td><sub><b>繞線壅塞</b> cva6，2.4 秒完成擺置。</sub></td>

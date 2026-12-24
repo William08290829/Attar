@@ -1,0 +1,61 @@
+# CPU-only checks on every pull request and every push to main: lint, then the unit tests on a CPU build of
+# PyTorch with the zoo designs listed in tests/ci_designs.txt (downloaded from the Hugging Face Hub, cached).
+# GitHub-hosted runners have no GPU: CUDA and Triton paths are not exercised here; run the suite on a GPU before
+# merging changes to them.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install ruff==0.17.5
+      - run: ruff check .
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install (CPU PyTorch)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e .
+      - name: Zoo cache
+        uses: actions/cache@v6
+        with:
+          path: zoo
+          key: zoo-v1-${{ hashFiles('tests/ci_designs.txt') }}
+      - name: Fetch the test designs
+        run: |
+          mkdir -p zoo
+          python - <<'EOF'
+          import attar
+          names = [l.split('#')[0].strip() for l in open('tests/ci_designs.txt')]
+          attar.fetch(*[n for n in names if n])
+          EOF
+          du -sh zoo
+      - name: Unit tests
+        working-directory: tests
+        run: python -m unittest discover -p "test_*.py" -v

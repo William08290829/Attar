@@ -260,10 +260,10 @@ class VizTest(unittest.TestCase):
 
     def test_tiles_pin_access_is_the_dp_penalty(self):
         import numpy as np
-        from attar.rules import pdn as PDN
+        from attar.eval.rules import pdn as PDN
         from attar.facts import MissingFacts
         from attar.io.distill import ASIDE, TERMINAL
-        from attar.naive.lg import W_PA
+        from attar.algo.lg import W_PA
         from attar.viz import tiles_pin_access
         d = need('after_fp/ns3k/gcd')
         d.place(verbose=False)
@@ -284,12 +284,12 @@ class VizTest(unittest.TestCase):
         import os
         import numpy as np
         from attar.io import st
-        from attar.rules import pdn as PDN
-        from attar import naive
+        from attar.eval.rules import pdn as PDN
+        from attar import algo
         d = need('after_fp/ns3k/gcd')
-        naive.global_place(d, verbose=False)
-        naive.legalize(d, verbose=False, pin_access=False)
-        naive.detailed_place(d, verbose=False, pin_access=False)
+        algo.global_place(d, verbose=False)
+        algo.legalize(d, verbose=False, pin_access=False)
+        algo.detailed_place(d, verbose=False, pin_access=False)
         ev = attar.Evaluator(d)
         r = ev.pin_access(per_pin=True)                     # usually one pin (GP varies; test_lg_dp: aes, always tens)
         self.assertEqual(int(PDN.conflicts(d).sum()), 0)                        # legal for OpenROAD dpl
@@ -335,10 +335,10 @@ class VizTest(unittest.TestCase):
     def test_pin_access_scope(self):
         """Pins on a signal routing layer can be left along it: never blocked. A width over the pitch (an IR distilled
         before the LEF fix) leaves that layer's pins out, with a warning."""
-        from attar import naive
-        from attar.rules import pin_access as PA
+        from attar import algo
+        from attar.eval.rules import pin_access as PA
         d = need('after_fp/ns3k/gcd')
-        naive.global_place(d, verbose=False)
+        algo.global_place(d, verbose=False)
         pos = d.pos.clone(); pos[:, 0] += 0.5 * float(d.row_site_w.min())
         n = attar.Evaluator(d).pin_access(pos)['blocked_pins']
         self.assertGreater(n, 0)

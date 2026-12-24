@@ -5,7 +5,7 @@ Design.debuffer() runs debuffer; Design.buffers() / Design.inverters() list the 
     with d.edit() as e:
         b, n = e.insert_buffer('net5476', loads, 'BUFx2_ASAP7_75t_R')
         c, n2 = e.clone('_1234_', loads2)
-    naive.legalize(d)                      # the new cells sit where they were put, not yet on the rows
+    algo.legalize(d)                       # the new cells sit where they were put, not yet on the rows
 
 Edits are collected and applied together when the `with` block ends (or by e.apply()):
   - new cells and nets are appended (cell indices N.., net indices E..): no existing cell or net index moves, so what
@@ -13,14 +13,14 @@ Edits are collected and applied together when the `with` block ends (or by e.app
   - pins stay in net order (the CSR n_ptr): new pins are appended and all pins put back in net order by one stable
     sort, so pin indices change; e.pin_map[old] is the new index of a pin of before the edit (and of a pin handle
     connect() returned);
-  - the timer follows the edit in place where it can (attar.timing.inplace; the next timing() re-times the edited
+  - the timer follows the edit in place where it can (attar.eval.timing.inplace; the next timing() re-times the edited
     nets' cone, bit for bit a new timer), else the next timing() builds a new one; a TimingResult of before the edit
     is stale and says so when asked for a path or pin slacks;
   - a new cell is placed where given (insert_buffer: centered on its loads; clone: on the original), not legalized;
   - a removed cell stays as a tombstone (flags ASIDE | REMOVED: engines, metrics and export skip it; its pins are
     gone, so no index moves); a net an edit empties is flagged N_REMOVED and not exported.
 Masters the design does not have yet come from its cell library (as Design.resize). insert_buffer and clone leave
-clock nets alone (Edit.clock_nets); clock trees are built by attar.naive.cts."""
+clock nets alone (Edit.clock_nets); clock trees are built by attar.algo.cts."""
 import numpy as np
 import torch
 
@@ -38,7 +38,7 @@ def _lib_function(d, master):
     """{output pin: (variables, evaluator)} of a master from the design's library chain ({} when it has none).
     Parsed once per library and master (the result is shared: do not modify it)."""
     from .io.liberty import parse_function
-    from .timing.sizing import lib_cell
+    from .eval.timing.sizing import lib_cell
     L, _ = lib_cell(d, master)
     if L is None:
         return {}
@@ -56,7 +56,7 @@ def _lib_function(d, master):
 
 def _signal_pins(d, master):
     """The number of signal pins (LEF, USE SIGNAL) a library cell has, or None when the library lacks it."""
-    from .timing.sizing import lib_cell
+    from .eval.timing.sizing import lib_cell
     L, c = lib_cell(d, master)
     if L is None:
         return None
@@ -68,7 +68,7 @@ def _single_input(d, master):
     """(input pin, output pin, inverting) when master is a one-input, one-output cell (two signal pins: not a
     tri-state buffer with its enable) that passes its input (a buffer) or inverts it (an inverter); None otherwise.
     Worked out once per library and master."""
-    from .timing.sizing import lib_cell
+    from .eval.timing.sizing import lib_cell
     L, _ = lib_cell(d, master)
     if L is None:
         return _single_input_of(d, master)
@@ -86,7 +86,7 @@ def _single_input_of(d, master):
     if len(vs) != 1:
         return None
     v = vs[0]
-    from .timing.sizing import lib_cell
+    from .eval.timing.sizing import lib_cell
     L, c = lib_cell(d, master)
     if v == out or v not in L.pins[c]:                     # an internal state (a register's IQN), not an input pin
         return None
@@ -102,7 +102,7 @@ def library_cells(d, inverting):
     """Buffers (inverting=False) or inverters of the design's library chain with LEF geometry and Liberty data,
     without dont_use cells and sequential ones, smallest area first. Kept on the design for the library chain it was
     worked out for (insert_buffer asks for it on every call)."""
-    from .timing.sizing import library
+    from .eval.timing.sizing import library
     chain = library(d)
     key = (bool(inverting), tuple(id(L) for L in chain))
     hit = getattr(d, '_library_cells', None)
@@ -151,6 +151,8 @@ class Edit:
         self.cells = []        # (master index, xy lower-left um, orient, die, name)
         self.nets = []         # names
         self.pins = []         # (cell, master pin index (global), direction, net)
+        self._new_id = {}      # name -> index of the cells added in this edit (the first of a name)
+        self._conn = set()     # (cell, master pin) of self.pins
         self.moves = {}        # pin (index of before, or a new pin's handle) -> net
         self.dropped = set()   # pins of cells removed in this edit
         self.removed = set()   # cells removed in this edit
@@ -176,11 +178,9 @@ class Edit:
 
     # -- lookups ------------------------------------------------------------------------------------------------------
     def cell(self, c):
-        from .timing.sizing import cell_index
-        if isinstance(c, str):
-            for k, (_, _, _, _, nm) in enumerate(self.cells):
-                if nm == c:
-                    return self.N0 + k
+        from .eval.timing.sizing import cell_index
+        if isinstance(c, str) and c in self._new_id:     # a cell added in this edit
+            return self._new_id[c]
         return cell_index(self.d, c)
 
     def net(self, k):
@@ -206,7 +206,8 @@ class Edit:
             if mp is None or pn not in mp:
                 raise KeyError('no pin %r' % p)
             k = int(d.raw['m_pin_ptr'][int(d.raw['c_master'][c])]) + mp.index(pn)
-            hit = np.nonzero((d.raw['p_cell'] == c) & (d.raw['p_mpin'] == k))[0]
+            cp = self.cell_pins(c)
+            hit = cp[d.raw['p_mpin'][cp] == k]
             if not len(hit):
                 raise KeyError('pin %r is not connected' % p)
             return int(hit[0])
@@ -221,10 +222,16 @@ class Edit:
 
     def cell_pins(self, c):
         """The pins of a cell of before the edit (indices of before)."""
-        if self._cpins is None:
-            pc = self.d.raw['p_cell'].astype(np.int64)
-            o = np.argsort(pc, kind='stable')
-            self._cpins = (o, np.searchsorted(pc[o], np.arange(self.N0 + 1)))
+        if self._cpins is None:     # shared by the edits of one netlist (kept on the design with its p_cell array)
+            raw_pc = self.d.raw['p_cell']
+            hit = getattr(self.d, '_cpins_cache', None)
+            if hit is not None and hit[0] is raw_pc:
+                self._cpins = hit[1]
+            else:
+                pc = raw_pc.astype(np.int64)
+                o = np.argsort(pc, kind='stable')
+                self._cpins = (o, np.searchsorted(pc[o], np.arange(self.N0 + 1)))
+                self.d._cpins_cache = (raw_pc, self._cpins)
         o, st = self._cpins
         return o[st[c]:st[c + 1]]
 
@@ -255,9 +262,15 @@ class Edit:
 
     def _unique(self, base, taken):
         """base_<k>, the first k not taken (add_cell / add_net take it)."""
-        k = 0
+        # This edit's own name sets only grow, so the first free k for a base never moves back: the scan resumes where
+        # the last one for that base stopped (linear, not quadratic, in the names an edit adds). Other sets: from 0.
+        own = taken is self._names or taken is self._net_names
+        key = (id(taken), base)
+        k = self.__dict__.setdefault('_next_k', {}).get(key, 0) if own else 0
         while '%s_%d' % (base, k) in taken:
             k += 1
+        if own:
+            self._next_k[key] = k
         return '%s_%d' % (base, k)
 
     def _dir_counts(self, old, p_dir_old):
@@ -311,7 +324,7 @@ class Edit:
         """A new cell of `master` (a name; from the library when the design lacks it) at lower-left xy (um).
         Returns its index."""
         self._open()
-        from .timing.sizing import add_master
+        from .eval.timing.sizing import add_master
         d = self.d
         ms = d.names['masters']
         m = ms.index(master) if master in ms else add_master(d, master)
@@ -321,6 +334,7 @@ class Edit:
             raise ValueError('a cell named %r exists' % name)
         self._names.add(name)
         self.cells.append((m, (float(xy[0]), float(xy[1])), int(orient), int(die), name))
+        self._new_id.setdefault(name, self.N0 + len(self.cells) - 1)
         return self.N0 + len(self.cells) - 1
 
     def add_net(self, name=None):
@@ -350,8 +364,9 @@ class Edit:
         if pin not in mp:
             raise KeyError('%s has no pin %r (pins: %s)' % (d.names['masters'][m], pin, ', '.join(mp)))
         g = int(d.raw['m_pin_ptr'][m]) + mp.index(pin)
-        if any(q[0] == c and q[1] == g for q in self.pins):
+        if (c, g) in self._conn:
             raise ValueError('pin %s of cell %d is connected already' % (pin, c))
+        self._conn.add((c, g))
         lef = int(d.raw['m_pin_dir'][g]) if 'm_pin_dir' in d.raw else -1
         fs = _lib_function(d, d.names['masters'][m])
         dr = D_OUT if (pin in fs or lef == D_OUT) else D_IN
@@ -392,7 +407,7 @@ class Edit:
         d = self.d
         k = self.net(net)
         if k in self.clock_nets():
-            raise ValueError('net %s is a clock net: insert_buffer leaves clock nets alone (attar.naive.cts builds clock trees)'
+            raise ValueError('net %s is a clock net: insert_buffer leaves clock nets alone (attar.algo.cts builds clock trees)'
                              % self._net_name(k))
         on = self._net_pins(k)
         if loads is None:
@@ -475,7 +490,7 @@ class Edit:
         return on | {p for p in self._joined.get(k, ()) if self._pin_net(p) == k and p not in self.dropped}
 
     def _master_size(self, master):
-        from .timing.sizing import lib_cell
+        from .eval.timing.sizing import lib_cell
         d = self.d
         ms = d.names['masters']
         if master in ms:
@@ -530,6 +545,7 @@ class Edit:
             d._name_set('cells', added=[c[4] for c in self.cells])
             if getattr(d, '_cell_id', None) is not None:
                 d._cell_id.update({c[4]: self.N0 + i for i, c in enumerate(self.cells)})
+        d._pin_names = None     # pins renumbered (a move keeps the pin and cell counts: the names cache's key)
         # nets: appended (weight 1, no flags)
         if self.nets:
             a['n_weight'] = cat('n_weight', np.ones(len(self.nets))); a['n_flags'] = cat('n_flags', np.zeros(len(self.nets)))

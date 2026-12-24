@@ -91,7 +91,7 @@ def flow():
     s.append(box(810, 104, 410, 140, 'Design', ['GPU tensors: cells, pins, nets, rows', 'Facts → what it can do'],
                  fill=C['terra'], stroke=C['terra_d'], tcol=C['white'], lcol='#fde7d6', tsize=30, lsize=17.5))
     s.append(arrow([(700, 198), (806, 198)], label='Load', at=(744, 198)))
-    s.append(box(792, 360, 222, 206, 'attar.naive', ['make_die', 'place_io', 'place_macros', 'global_place', 'legalize'],
+    s.append(box(792, 360, 222, 206, 'attar.algo', ['make_die', 'place_io', 'place_macros', 'global_place', 'legalize'],
                  mono_title=True, mono_lines=True, stroke=C['terra'], tsize=22, lsize=16))
     s.append(box(1030, 360, 210, 206, 'Evaluator', ['HPWL', 'Steiner', 'RUDY', 'Overflow', 'Legality'],
                  stroke=C['terra'], lsize=16))
@@ -112,7 +112,7 @@ def flow():
 
 
 def roadmap():
-    """Three flat cards in the flow diagram's palette: Data (design counts per suite), the naive engines, Evaluation.
+    """Three flat cards in the flow diagram's palette: Data (design counts per suite), the engines, Evaluation.
     Sized for the README's ~830 px column, so 20 px text shows at about 16 px. Status: a check (done),
     an open circle (not yet); what Attar leaves to the full flow on the bottom line."""
     data = [('Contest benchmarks', [('ISPD 2005', 8, None), ('ISPD 2015', 20, None), ('ISPD 2018', 10, None),
@@ -120,7 +120,7 @@ def roadmap():
                                     ('ICCAD 2025', 13, None), ('GSRC placement', 4, None), ('MCNC', None, 10),
                                     ('GSRC blocks', None, 12), ('IBM-HB+ (ISPD 2006)', None, 28)]),
             ('ORFS and NS3K designs', [('ASAP7', 15, 5), ('Nangate45', 8, 8), ('NS3K', 98, None)])]
-    naive = [('Floorplan', [('Die sizing', 'done'), ('Packing', 'done'), ('Macro placement', 'done'),
+    engines = [('Floorplan', [('Die sizing', 'done'), ('Packing', 'done'), ('Macro placement', 'done'),
                             ('IO placement', 'done')]),
              ('Placement', [('Global placer', 'done'), ('Legalizer', 'done'), ('PDN-aware refinement', 'done'),
                             ('Detailed placement', 'done'), ('Edge spacing, row types', 'next')]),
@@ -146,7 +146,7 @@ def roadmap():
     def rows_h(groups):
         return sum(GAP + PITCH + len(k) * PITCH for _, k in groups)
     HEAD = 84
-    card_h = HEAD + max(rows_h(data), rows_h(naive), rows_h(ev)) + 6
+    card_h = HEAD + max(rows_h(data), rows_h(engines), rows_h(ev)) + 6
     LEG = 56
     H = TOP + card_h + LEG
     s = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d">' % (W, H, W, H),
@@ -193,7 +193,7 @@ def roadmap():
 
     # engines and evaluators: one row per feature with its status
     for x, w, col, (title, sub, mono), groups in (
-            (xs[1], widths[1], C['terra'], ('Engines', 'attar.naive, d.edit()', True), naive),
+            (xs[1], widths[1], C['terra'], ('Engines', 'attar.algo, d.edit()', True), engines),
             (xs[2], widths[2], C['amber'], ('Evaluation', 'What Attar measures', False), ev)):
         card(x, w, title, sub, mono)
         y = TOP + HEAD

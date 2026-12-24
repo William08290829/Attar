@@ -135,7 +135,7 @@ A seeded random 20% of the cells with alternatives are swapped within their equi
 
 ## Netlist edits
 
-From each NS3K run's placement, `tools/validate_sta_ns3k.py --edit` (`edit_recipe`) adds a buffer on each signal net with 16 or more sinks (at most 200, the biggest first), a second buffer on 10 of those, clones of up to 50 cells with 4 or more loads and a buffer behind an input port, then runs `naive.legalize`; OpenSTA times the exported DEF. 1548 buffers (96 of them second ones), 443 clones, 10 behind ports, over 10 designs.
+From each NS3K run's placement, `tools/validate_sta_ns3k.py --edit` (`edit_recipe`) adds a buffer on each signal net with 16 or more sinks (at most 200, the biggest first), a second buffer on 10 of those, clones of up to 50 cells with 4 or more loads and a buffer behind an input port, then runs `algo.legalize`; OpenSTA times the exported DEF. 1548 buffers (96 of them second ones), 443 clones, 10 behind ports, over 10 designs.
 
 | design | cells | endpoints | WNS Attar / OpenSTA (ps) | WNS err | TNS err | setup MAE (ps) | hold MAE (ps) | setup Pearson | Attar run | OpenSTA |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

@@ -11,7 +11,7 @@ capacities, pins and Steiner trees (those of the evaluation router, aligned with
 import attar
 
 d = attar.load('after_fp/ispd2018/test1')
-routes, stats = d.global_route(engine='instantgr')           # or attar.naive.instantgr.global_route(d)
+routes, stats = d.global_route(engine='instantgr')           # or attar.algo.instantgr.global_route(d)
 print(stats['overflow_3d'], stats['wirelength_um'], stats['vias'])
 d.timing(routes=routes)                                       # global-routing parasitics
 ```
@@ -61,7 +61,7 @@ CUGR 2.0).
 
 All costs are in units of one gcell of wire (`wl=1.0`).
 
-**Default, `cost='cugr'`.** The logistic cost of CUGR 2.0 (shared with `attar.naive.cugr`), with no negotiation or
+**Default, `cost='cugr'`.** The logistic cost of CUGR 2.0 (shared with `attar.algo.cugr`), with no negotiation or
 history term:
 
 - a gcell edge on layer `l` with capacity `c` and demand `d`: `wl + short_l * logistic(c - d)`, the logistic with
@@ -80,7 +80,7 @@ Numbers can be given instead (`via_cost=1.5, short_cost=5.0`, or `'default'` for
 sets the trade-off between vias and overflow: a large weight prices wires on nearly full edges, which makes the
 maze stage clear more overflow but also makes the layer DP change layers more often, so easy designs get more vias.
 
-**`cost='ispd24'`.** InstantGR's own cost (the ISPD 2024 contest's, `attar.naive.instantgr_cost`): a gcell edge with
+**`cost='ispd24'`.** InstantGR's own cost (the ISPD 2024 contest's, `attar.algo.instantgr_cost`): a gcell edge with
 capacity `c` and demand `d` has overflow cost `short_l * f(c, d)`, `f = exp(0.5 (d - c))` (or `exp(1.5 d)` when `c`
 is about 0); a wire costs `wl` plus the overflow cost one more wire adds; a via costs `via_cost` plus the overflow
 cost half a wire adds on each of its layer's two edges at the gcell. The default weights are the ISPD 2024
@@ -131,13 +131,13 @@ As `d.global_route()`'s (`wirelength_um`, `vias`, `nets_routed`, `overflow_2d`, 
 
 | module | what |
 | --- | --- |
-| `attar/naive/instantgr.py` | the flow: batching, the three stages, the tree and solution buffers, the routes and stats |
-| `attar/naive/instantgr_dag.py` | the routing DAG with trunk detours, and its layer DP in torch (the reference, and the CPU path) |
-| `attar/naive/instantgr_triton.py` | the DAG's layer DP as Triton kernels: one launch per DAG height, one per height for the traceback |
-| `attar/naive/instantgr_maze.py` | the maze stage: the sparse grids, the wire cost view, the search launched as a CUDA graph per batch |
-| `attar/naive/instantgr_cost.py` | the ISPD 2024 cost (`cost='ispd24'`) |
+| `attar/algo/instantgr.py` | the flow: batching, the three stages, the tree and solution buffers, the routes and stats |
+| `attar/algo/instantgr_dag.py` | the routing DAG with trunk detours, and its layer DP in torch (the reference, and the CPU path) |
+| `attar/algo/instantgr_triton.py` | the DAG's layer DP as Triton kernels: one launch per DAG height, one per height for the traceback |
+| `attar/algo/instantgr_maze.py` | the maze stage: the sparse grids, the wire cost view, the search launched as a CUDA graph per batch |
+| `attar/algo/instantgr_cost.py` | the ISPD 2024 cost (`cost='ispd24'`) |
 
-The trees, the pattern stage's layer DP, the cost prefix sums and the maze search kernels are `attar.naive.cugr`'s
+The trees, the pattern stage's layer DP, the cost prefix sums and the maze search kernels are `attar.algo.cugr`'s
 (`cugr.py`, `cugr_triton.py`, `cugr_maze.py`). On a GPU with Triton, the costs, the DPs and the maze run as Triton
 kernels; elsewhere the pattern and DAG stages run in torch, and the maze stage needs CUDA. Tests:
 `tests/test_instantgr_dag.py` (the DAG DP against a brute force over the trees its DAG holds, the Triton DP against

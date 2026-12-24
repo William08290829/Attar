@@ -168,7 +168,7 @@ def main():
     L += ['', '## Netlist edits', '',
           'From each NS3K run\'s placement, `tools/validate_sta_ns3k.py --edit` (`edit_recipe`) adds a buffer on each '
           'signal net with 16 or more sinks (at most 200, the biggest first), a second buffer on 10 of those, clones of '
-          'up to 50 cells with 4 or more loads and a buffer behind an input port, then runs `naive.legalize`; OpenSTA '
+          'up to 50 cells with 4 or more loads and a buffer behind an input port, then runs `algo.legalize`; OpenSTA '
           'times the exported DEF. %d buffers (%d of them second ones), %d clones, %d behind ports, over %d designs.'
           % (n_ed['buffers'] + n_ed['chained'] + n_ed['port_buffers'], n_ed['chained'], n_ed['clones'],
              n_ed['port_buffers'], len(ed)), '']

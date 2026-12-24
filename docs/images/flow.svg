@@ -42,7 +42,7 @@
 <rect x="711.8" y="183" width="64.4" height="30" rx="15" fill="#6b5d52"/><text x="744" y="203.76" font-size="16" fill="#fffaf4" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Load</text>
 <rect x="794" y="364" width="222" height="206" rx="14" fill="#000" opacity="0.045"/>
 <rect x="792" y="360" width="222" height="206" rx="14" fill="#fffdf9" stroke="#d9622b" stroke-width="1.6"/>
-<text x="903" y="413.2" font-size="22" fill="#2b211c" font-weight="bold" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">attar.naive</text>
+<text x="903" y="413.2" font-size="22" fill="#2b211c" font-weight="bold" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">attar.algo</text>
 <text x="903" y="445.2" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">make_die</text>
 <text x="903" y="467.2" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">place_io</text>
 <text x="903" y="489.2" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">place_macros</text>

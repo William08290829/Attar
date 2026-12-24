@@ -7,7 +7,7 @@ Every script runs on the CPU too (slower), and picks the GPU when there is one.
 | --- | --- | --- |
 | [quickstart_placement.py](quickstart_placement.py) | placement mode: load a placement problem, `d.place()`, evaluate (HPWL, Steiner wirelength, legality), time it, estimate routing overflow, export a DEF | `after_fp/orfs_asap7/aes` |
 | [quickstart_floorplan.py](quickstart_floorplan.py) | floorplan mode: only the netlist is given; make the die, IO pins and macros (`d.floorplan()`), plot, export | `before_fp/gsrc_hard/n100` |
-| [floorplan_flow.py](floorplan_flow.py) | an ORFS floorplan with IO pins and macros unplaced, to a legal placement with the `attar.naive` engines; each step's answer is the fact the next one needs | `before_fp/orfs_asap7/tinyRocket` |
+| [floorplan_flow.py](floorplan_flow.py) | an ORFS floorplan with IO pins and macros unplaced, to a legal placement with the `attar.algo` engines; each step's answer is the fact the next one needs | `before_fp/orfs_asap7/tinyRocket` |
 | [timing_driven.py](timing_driven.py) | timing-driven placement in a few lines: place, time, weight the worst nets by slack as OpenROAD's `gpl` does, place again | `after_fp/orfs_asap7/cva6` |
 
 ## Notebooks ([colab/](colab/))

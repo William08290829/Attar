@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Attar's clock tree synthesis (attar.naive.cts) on ORFS designs: agreement with OpenSTA on its trees, and quality
+"""Attar's clock tree synthesis (attar.algo.cts) on ORFS designs: agreement with OpenSTA on its trees, and quality
 against TritonCTS on the same placement.
 
 Per design (an ORFS run carried through CTS by tools/orfs_run_cts.sh, orfs_runs/cts/<platform>_<design>_base):
   start:     3_5_place_dp.odb (the placement CTS starts from) distilled into a scratch design with 3_place.sdc
              (tools/validate_cts.distill).
-  attar:     attar.naive.cts, then Attar's own timing (propagated clocks), clock arrivals and power; the result is
+  attar:     attar.algo.cts, then Attar's own timing (propagated clocks), clock arrivals and power; the result is
              exported (DEF) with an SDC that adds set_propagated_clock to 3_place.sdc.
   agreement: OpenROAD reads that DEF, the SDC and setRC.tcl, estimate_parasitics -placement: WNS / TNS / WHS and
              every endpoint's slack with CRPR on (OpenSTA's default, against d.timing()) and off (against
@@ -27,7 +27,7 @@ import torch
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import attar  # noqa: E402
-import attar.naive as N  # noqa: E402
+import attar.algo as N  # noqa: E402
 import validate_cts as VC  # noqa: E402
 import validate_sta as VS  # noqa: E402
 from orfs_roundtrip import design_config, flow_dir, inputs, orfs, openroad, run_key, w  # noqa: E402

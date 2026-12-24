@@ -126,7 +126,7 @@ files. Sizes below are unpacked, with the download in parentheses.
 
 ## Self-contained
 
-Loading, evaluating (HPWL, density, legality), placing with `attar.naive` (macros on their routing tracks included)
+Loading, evaluating (HPWL, density, legality), placing with `attar.algo` (macros on their routing tracks included)
 and plotting need only this dataset. Manifests name each source file with its sha256, never a path. A LEF/DEF design
 also keeps its source DEF's frame (`frame.def.gz`: PDN, IO pins, fixed cells), so `d.export('out.def')` writes a
 complete DEF with no raw file at hand. Bookshelf, YAL and GSRC designs have no cell library behind them, so they do
@@ -256,7 +256,7 @@ def main(root=None, hub=None):
     missing = sorted({k.rpartition('/')[0] for k in designs} - set(SUITES))
     if missing:
         raise SystemExit('describe these suites in SUITES first: %s' % ', '.join(missing))
-    # shared cell libraries (attar.timing.library bundles) the designs reference
+    # shared cell libraries (attar.eval.timing.library bundles) the designs reference
     libraries = {}
     for lj in sorted(glob.glob(os.path.join(zoo, 'libraries', '*', 'library.json'))):
         folder = os.path.dirname(lj)

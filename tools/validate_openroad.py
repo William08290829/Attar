@@ -2,7 +2,7 @@
 """Hand Attar's DEF to OpenROAD and check it there, for designs with no ORFS platform (e.g. i3dPDK_NS3K).
 
 Per design (a LEF/DEF design of the zoo):
-  1. Attar places it (naive GP + LG) and exports it (Design.export: the source frame + the cells and nets).
+  1. Attar places it (GP + LG) and exports it (Design.export: the source frame + the cells and nets).
   2. OpenROAD reads the LEFs and the DEF: instance, net and IO counts must equal the design's.
   3. check_placement must pass, and OpenROAD's HPWL (pin shape centers, signal nets) must equal Attar's. Violations are
      counted per category; one-site gaps are reported apart: OpenROAD forbids them when the library has no

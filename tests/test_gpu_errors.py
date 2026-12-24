@@ -8,7 +8,7 @@ import torch
 from common import SMALL, need
 
 from attar.gpu import GPUOutOfMemory
-from attar.timing.sta import Timer
+from attar.eval.timing.sta import Timer
 
 
 class OutOfMemoryTest(unittest.TestCase):
@@ -28,15 +28,15 @@ class OutOfMemoryTest(unittest.TestCase):
         self.assertEqual(msg.count('the GPU ran out of memory'), 1)
 
     def test_nested_steps_explain_once(self):
-        from attar import naive
+        from attar import algo
         d = need(SMALL)
         boom = torch.cuda.OutOfMemoryError('CUDA out of memory.')
-        with mock.patch.object(naive.gp, 'Grid', side_effect=boom):
+        with mock.patch.object(algo.gp, 'Grid', side_effect=boom):
             with self.assertRaises(GPUOutOfMemory) as cm:
-                d.place(verbose=False)                                  # d.place -> naive.global_place
+                d.place(verbose=False)                                  # d.place -> algo.global_place
         msg = str(cm.exception)
         self.assertEqual(msg.count('the GPU ran out of memory'), 1)
-        self.assertIn('naive.global_place', msg)
+        self.assertIn('algo.global_place', msg)
 
 
 if __name__ == '__main__':

@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tools')); sys.path.insert(0, HERE)
 import attar  # noqa: E402
-from attar import metrics as M  # noqa: E402
+from attar.eval import metrics as M  # noqa: E402
 from attar.kernels import Grid  # noqa: E402
 from compare import RUNS, corr, read_segs  # noqa: E402
 from orfs_roundtrip import base_dir, inputs  # noqa: E402

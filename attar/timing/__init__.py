@@ -1,1 +1,4 @@
-"""Timing: the timing fact (Liberty, SDC and wire RC distilled), cell libraries, static timing analysis on the GPU (OpenSTA's algorithms), placement parasitics and gate sizing."""
+"""Deprecated: attar.timing is now attar.eval.timing (removed in 1.3)."""
+from .. import _alias
+
+_alias.package('attar.timing', 'attar.eval.timing')

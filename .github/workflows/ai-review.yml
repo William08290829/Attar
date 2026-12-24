@@ -1,0 +1,61 @@
+# AI review: .github/scripts/ai_review.py sends the PR (diff with line numbers, changed files, .github/review-guide.md,
+# docs/concepts.md) to DeepSeek in one call and posts one review (event COMMENT): what the author did, what changes,
+# merge or do not merge (with the reason), and inline findings.
+#
+# When: only after CI passed. Each time the CI workflow finishes with success on a pull request, the PR's head commit
+# is reviewed once (a CI re-run on the same commit is not reviewed again). A member commenting `/ai-review` on a PR
+# reviews its head again, if CI passed on it. Both triggers run from the default branch's copy of this file.
+# Needs: the repository secret DEEPSEEK_API_KEY. Optional repository variables: LLM_MODEL (default deepseek-flash),
+# LLM_BASE_URL (default https://api.deepseek.com; any OpenAI-compatible endpoint), LLM_MAX_TOKENS (output limit
+# including the model's reasoning, default 65536).
+# PRs from forks are not reviewed. The script reads the PR through the API and never checks out or runs the PR's code.
+# The review is advisory: it is not a required check.
+name: ai-review
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/ai-review') &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ai-review-${{ github.event.workflow_run.head_branch || github.event.issue.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: write
+    steps:
+      - name: Check out the review script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Review
+        run: python3 .github/scripts/ai_review.py
+        env:
+          LLM_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          LLM_MAX_TOKENS: ${{ vars.LLM_MAX_TOKENS }}
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          FORCE: ${{ github.event_name == 'issue_comment' && '1' || '' }}

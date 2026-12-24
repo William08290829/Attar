@@ -67,7 +67,7 @@ class ReportsTest(unittest.TestCase):
         d = need(MEDIUM)
         if 'resize' not in d.capabilities():
             raise unittest.SkipTest('no library fact')
-        from attar.timing import sizing
+        from attar.eval.timing import sizing
         L, _ = sizing.lib_cell(d, 'DFFHQNx1_ASAP7_75t_R')
         if L is None:
             raise unittest.SkipTest('not an ASAP7 library')
@@ -109,7 +109,7 @@ class DelayCalcTest(unittest.TestCase):
         # OpenSTA GateTableModel::gateDelay: a table slew extrapolated below 0 (a huge input slew off an unbuffered
         # net) is 0; a negative one used to drive min slews and arrivals negative downstream (hold off by ~60 ns)
         import torch
-        from attar.timing import dmp
+        from attar.eval.timing import dmp
         ax1 = torch.tensor([[10.0, 20.0]]); ax2 = torch.tensor([[1.0, 2.0]]); n = torch.tensor([[2, 2]])
         delay = torch.tensor([[[5.0, 6.0], [7.0, 8.0]]]); slew = torch.tensor([[[30.0, 32.0], [20.0, 22.0]]])
         tab = (ax1, ax2, delay, n, ax1, ax2, slew, n)
@@ -145,7 +145,7 @@ class PinLocationTest(unittest.TestCase):
         d = need(SMALL).restore('reference')
         d.timing()
         t = d._timer
-        loc = attar.timing.ir.pin_locations(d)
+        loc = attar.eval.timing.ir.pin_locations(d)
         pm = d.raw['p_mpin'].astype(np.int64)
         c = d.raw['p_cell'].astype(np.int64)
         o = d.orient.cpu().numpy()[c]
@@ -163,7 +163,7 @@ class PinLocationTest(unittest.TestCase):
         self.assertTrue((box != got).any())                     # multi-rectangle ASAP7 pins
 
     def test_timer_follows_orientation_changes(self):
-        from attar.timing.sta import Timer
+        from attar.eval.timing.sta import Timer
         d = need(SMALL).restore('reference')
         d.timing()
         d.orient = torch.where(d.orient == 0, torch.full_like(d.orient, 4), d.orient)   # N -> FN

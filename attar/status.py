@@ -131,7 +131,7 @@ def status(d):
             L.append(_line(OK, w, f, _detail(d, f), pw, d.facts[f]))
         else:
             L.append(_line(NO, w, f, _why_missing(d, f), pw, '-'))
-    from .rules.scope import describe, unchecked
+    from .eval.rules.scope import describe, unchecked
     rules = unchecked(d)
     if rules:
         L.append(_line(UNKNOWN, w, 'rules', 'not checked by Attar: ' + describe(rules), pw, '-'))
@@ -143,7 +143,7 @@ def status(d):
     else:
         L.append(_line(NO, w, 'placement', '%d movable cells unplaced  (snapshots: %s)' % (n_unplaced, snaps)))
     if 'placement' in have and 'rows' in d.facts and bool(d.movable.any()):
-        from .evaluator import Evaluator
+        from .eval.evaluator import Evaluator
         G = Evaluator(d).legality()
         if not G['legal_checked']:
             bad = {k: v for k, v in G.items() if v and k not in ('cells', 'legal', 'legal_checked', 'unchecked')}

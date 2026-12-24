@@ -1,4 +1,4 @@
-"""Tensor kernels shared by the Evaluator and the Naive engines. Pure PyTorch, exact, no Python loops over objects.
+"""Tensor kernels shared by the Evaluator and the engines (attar.algo). Pure PyTorch, exact, no Python loops over objects.
 
 Rectangles on a bin grid: the exact overlap of a rectangle [x0, x1] x [y0, y1] with bin (i, j) factorises as
 ox_i * oy_j, and ox = g(x0) - g(x1) where g(c)_i = clamp(X_{i+1} - c, 0, bw) is a cumulative sum of a sequence

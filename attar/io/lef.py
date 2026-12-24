@@ -1,5 +1,5 @@
 """LEF reader: only what the distillation keeps (macro size and class, pin boxes, sites, routing layers), and which
-placement rules the LEF states that Attar does not check (attar.rules.scope)."""
+placement rules the LEF states that Attar does not check (attar.eval.rules.scope)."""
 
 
 class Macro:

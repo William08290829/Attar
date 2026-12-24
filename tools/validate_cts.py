@@ -71,7 +71,7 @@ def distill(plat, design, stage='4_cts', sdc='4_cts.sdc'):
     attar.distill(src, lefs, ir, lib_paths=libs, reference='orfs ' + stage,
                   extra={'suite': 'orfs/' + plat, 'orfs_stage': stage,
                          'routing': routing_resources(run_key(plat, design))})
-    from attar.timing import ir as timing
+    from attar.eval.timing import ir as timing
     bundle = os.path.join(attar.paths.zoo_dir(), 'libraries', BUNDLE[plat])
     timing.attach(ir, libs, os.path.join(res, sdc), VS.platform_file(plat, 'setRC.tcl'), bundle=bundle)
     return ir

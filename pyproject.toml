@@ -29,7 +29,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
 ]
-dependencies = ["torch>=2.0", "numpy", "scipy", "matplotlib", "huggingface_hub>=0.20", "zstandard"]
+dependencies = ["torch>=2.0", "numpy", "scipy>=1.10", "matplotlib", "huggingface_hub>=0.20", "zstandard"]
 
 [project.optional-dependencies]
 docs = ["pillow", "pygments"]
@@ -50,8 +50,8 @@ version = {attr = "attar.__version__"}
 include = ["attar*"]
 
 [tool.setuptools.package-data]
-"attar.timing" = ["csrc/*.cpp", "csrc/*.h"]
-"attar.naive" = ["csrc/*.cpp"]
+"attar.eval.timing" = ["csrc/*.cpp", "csrc/*.h"]
+"attar.algo" = ["csrc/*.cpp"]
 
 [tool.ruff]
 line-length = 120

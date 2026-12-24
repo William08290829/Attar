@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Naive incremental legalization and detailed placement against OpenROAD, on the same placements.
+"""Incremental legalization and detailed placement against OpenROAD, on the same placements.
 
 Per design (a LEF/DEF design of the zoo; LEFs found under --lef-dir as validate_openroad.py does):
-  A  Attar places it (naive GP + LG) and exports it: OpenROAD check_placement and HPWL on A.
+  A  Attar places it (GP + LG) and exports it: OpenROAD check_placement and HPWL on A.
   B  OpenROAD's own wirelength improvement of A (improve_placement, OpenROAD dpo): HPWL change, check_placement,
      seconds.
-  C  Attar's naive.detailed_place of A: HPWL change, Attar legality, then check_placement and HPWL in OpenROAD on its
+  C  Attar's algo.detailed_place of A: HPWL change, Attar legality, then check_placement and HPWL in OpenROAD on its
      DEF (OpenROAD's HPWL must equal Attar's).
-  D  incremental legalization: 1% of A's cells moved by up to 20 sites and 2 rows, then naive.legalize(cells=...):
+  D  incremental legalization: 1% of A's cells moved by up to 20 sites and 2 rows, then algo.legalize(cells=...):
      Attar legality, displacement, HPWL change against A, cells moved that were not named; check_placement.
 usage: validate_dp.py <zoo design> ... --lef-dir DIR [--allow-one-site-gaps] [--device cpu] [--cores 8]
                      [--json out.json]"""
@@ -24,7 +24,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import torch  # noqa: E402
 import attar  # noqa: E402
-from attar import naive  # noqa: E402
+from attar import algo  # noqa: E402
 import validate_openroad as VO  # noqa: E402
 from validate_orfs import HPWL_TCL  # noqa: E402
 
@@ -85,7 +85,7 @@ def main():
             b['hpwl_change_pct'] = 100 * (b['hpwl_after'] / b['hpwl_before'] - 1)
         r['B'] = b
         # C: Attar detailed placement of A
-        st = naive.detailed_place(d, verbose=False)
+        st = algo.detailed_place(d, verbose=False)
         d.export(os.path.join(WORK, tag + '_C.def'))
         cC = VO.check(d, os.path.join(WORK, tag + '_C.def'), lefs, a.lef_dir, tag + '_C', a.cores)
         hC = float(d.hpwl())
@@ -105,7 +105,7 @@ def main():
         q[pick, 1] += torch.randint(-2, 3, (len(pick),), generator=g).to(q.device).float() * hb
         d.pos = q.clone()
         t = time.time()
-        st = naive.legalize(d, cells=pick, verbose=False)
+        st = algo.legalize(d, cells=pick, verbose=False)
         sec = time.time() - t
         named = torch.zeros(len(q), dtype=torch.bool, device=q.device); named[pick] = True
         moved = (d.pos - q).abs().sum(1) > 0

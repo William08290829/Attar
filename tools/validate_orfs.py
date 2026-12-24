@@ -4,7 +4,7 @@
 hpwl      Attar's HPWL of ORFS's own global placement (the 'reference' snapshot) vs the HPWL OpenROAD computes from its
           database for the same DEF (pin shape centers, signal nets). The 'Final HPWL' that global_placement prints in
           3_3_place_gp.log is kept for reference: it is measured before port buffering, so it differs slightly.
-legality  Attar places the design (naive GP + LG), its checker says legal; the DEF it writes back goes to OpenROAD's
+legality  Attar places the design (GP + LG), its checker says legal; the DEF it writes back goes to OpenROAD's
           check_placement. Negative control: 1% of the cells moved by half a site; both must reject it.
 
 usage: validate_orfs.py [zoo design ...]   (default: all of after_fp/orfs_asap7 and after_fp/orfs_nangate45)
@@ -92,7 +92,7 @@ def main(designs):
         d.export(tmp0)
         hp_orfs = openroad_hpwl(name, tmp0, base, 'ref')
         os.remove(tmp0)
-        # legality: naive place, Attar's checker, OpenROAD's checker
+        # legality: place, Attar's checker, OpenROAD's checker
         d = attar.load(n, 'cuda'); d.unplace()
         with contextlib.redirect_stdout(io.StringIO()):
             d.place()

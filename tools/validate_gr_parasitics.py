@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Attar's global-routing parasitics (Timer(parasitics='global_routing'), attar.timing.grpar) against OpenROAD /
+"""Attar's global-routing parasitics (Timer(parasitics='global_routing'), attar.eval.timing.grpar) against OpenROAD /
 OpenSTA on OpenROAD's own routes.
 
 Per design (orfs_<platform>, its reference placement = ORFS 3_3): tools/gr_truth.py routes it in OpenROAD and dumps
 the routes, the pins' on-grid positions, the parasitics (SPEF) and every endpoint's slacks after
-estimate_parasitics -global_routing. Attar reads the same routes (attar.route.read_segments), puts the pins where
-GlobalRouter does from their shapes (attar.route.pins_from_shapes; checked against write_pin_locations), builds and
+estimate_parasitics -global_routing. Attar reads the same routes (attar.eval.route.read_segments), puts the pins where
+GlobalRouter does from their shapes (attar.eval.route.pins_from_shapes; checked against write_pin_locations), builds and
 reduces the networks and times the design. Reports: pins on the same gcell, per-net wire capacitance and resistance
 vs the SPEF, endpoint setup / hold slacks vs OpenSTA (as tools/validate_sta.py).
 usage: validate_gr_parasitics.py <design | platform/design> ... [--json out] [--device cpu]"""
@@ -20,8 +20,8 @@ import numpy as np
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import attar  # noqa: E402
-from attar import route  # noqa: E402
-from attar.rules import routing as R  # noqa: E402
+from attar.eval import route  # noqa: E402
+from attar.eval.rules import routing as R  # noqa: E402
 from gr_truth import endpoints, truth  # noqa: E402
 from orfs_roundtrip import base_dir, inputs, split  # noqa: E402
 from validate_sta import compare  # noqa: E402
@@ -109,7 +109,7 @@ def main():
         if not (info.get('rc') or {}).get('via'):                    # the zoo's cut_res must be the LEF's
             zc = {int(k): v for k, v in (d.manifest['routing'].get('cut_res') or {}).items()}
             assert zc == lef_cut_res(lefs, names), (zc, lef_cut_res(lefs, names))
-        from attar.timing.sta import Timer
+        from attar.eval.timing.sta import Timer
         T = Timer(d, parasitics='global_routing', routes=rt)
         res = T.run()
         sec = float('inf')

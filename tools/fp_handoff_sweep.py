@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The before_fp hand-off check (docs/validation/fp_handoff.md) for a list of ORFS designs: per design, ORFS's own
-floorplan (baseline) and Attar's naive floorplan at a loose and a tight utilization (0.8x and 1.15x ORFS's), each
+floorplan (baseline) and Attar's floorplan at a loose and a tight utilization (0.8x and 1.15x ORFS's), each
 handed to ORFS with tools/orfs_handoff.py --until 3_5_place_dp. Floorplans are made first (one GPU process), then the
 ORFS runs go in parallel lanes. Results: orfs_runs/results/<run key>/handoff_<tag>_3_5_place_dp.json, as
 orfs_handoff.py writes them; floorplan statistics in orfs_runs/handoff_sweep/<run key>/floorplans.json.

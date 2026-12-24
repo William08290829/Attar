@@ -9,7 +9,7 @@ import unittest
 
 from common import attar  # noqa: F401
 from attar.io import liberty
-from attar.timing.ir import rc_units, read_rc_tcl
+from attar.eval.timing.ir import rc_units, read_rc_tcl
 
 SKY130_LIKE = """\
 set_layer_rc -layer met1 -resistance 8.929e-04 -capacitance 1.72e-04
@@ -172,7 +172,7 @@ class AttachRcUnitsTest(unittest.TestCase):
 
     def _attach(self, cap_unit, res_unit=None):
         from attar.io.distill import distill
-        from attar.timing.ir import attach
+        from attar.eval.timing.ir import attach
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d)
         lef, deff = _write(d, 't.lef', LEF), _write(d, 't.def', DEF)

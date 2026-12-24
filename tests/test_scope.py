@@ -1,4 +1,4 @@
-"""Legality reports 'unknown' when a design states placement rules Attar does not check (attar.rules.scope)."""
+"""Legality reports 'unknown' when a design states placement rules Attar does not check (attar.eval.rules.scope)."""
 import os
 import tempfile
 import unittest
@@ -8,7 +8,7 @@ from common import DEV, need
 
 import attar
 from attar.io.distill import distill
-from attar.rules.scope import unchecked
+from attar.eval.rules.scope import unchecked
 
 
 def _lef(rules):

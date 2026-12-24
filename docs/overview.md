@@ -1,6 +1,6 @@
 # Attar at a glance
 
-Attar loads placement and floorplanning benchmarks as PyTorch tensors, moves them with reference engines (or your
+Attar loads placement and floorplanning benchmarks as PyTorch tensors, moves them with its engines (or your
 code), and measures them the way OpenROAD and OpenSTA do, on a GPU or a CPU. This page says what that covers, how
 exact it is, how fast it is, and what it does not do. Every number links to the page that measured it.
 
@@ -20,7 +20,7 @@ What a design can do follows from what its source provides:
 | MCNC, GSRC, IBM-HB+ (YAL, blocks, Bookshelf; `before_fp`) | 50 | floorplan | no | no | no | no |
 
 Counted from the zoo's manifests: timing on 155 designs, routing and export on 200, a PDN on 162. Your own LEF/DEF
-design: `attar.distill`, then `attar.timing.ir.attach` for Liberty and SDC ([benchmarks.md](benchmarks.md#your-own-design)).
+design: `attar.distill`, then `attar.eval.timing.ir.attach` for Liberty and SDC ([benchmarks.md](benchmarks.md#your-own-design)).
 
 ## What it does, and how exact it is
 
@@ -42,10 +42,11 @@ against routed Innovus runs) on the same netlist and placement.
 | pin access | `Evaluator.pin_access` | 988 routed Innovus runs | blocked pins = pins with a signal-to-PG DRV: 156,665 of 156,665, no false positive ([pin_access](validation/pin_access.md)) |
 | floorplans | `d.floorplan()` | ORFS hand-off | 12 of 14 (ASAP7) and 15 of 16 (Nangate45 macro designs) pass ORFS detailed placement ([fp_handoff](validation/fp_handoff.md)) |
 
-The engines (`attar.naive`) are reference implementations to start from, not tuned P&R tools: die sizing, IO and
+The engines (`attar.algo`) give results to start from and to compare against: die sizing, IO and
 macro placement, B*-tree packing, global placement (ePlace / DREAMPlace style), legalization (Abacus, rail and PDN
-aware), detailed placement (ports of OpenROAD dpo's passes), clock tree synthesis, global routing (cugr:
-`d.global_route(engine='cugr')`), gate sizing, buffering, cloning and debuffering ([features.md](features.md)).
+aware), detailed placement (ports of OpenROAD dpo's passes), clock tree synthesis and global routing (cugr:
+`d.global_route(engine='cugr')`). Gate sizing, buffering, cloning and debuffering are design methods
+([features.md](features.md)).
 
 ## How fast
 
@@ -59,7 +60,7 @@ aware), detailed placement (ports of OpenROAD dpo's passes), clock tree synthesi
 | global routing | cva6, 421k pins | 1.7 s | 18.6 s (4 threads) | [global_routing](validation/global_routing.md) (RTX 3080 Ti) |
 | power | 20 designs | 0.03-1.1 s | 0.03-35 s | [drv_power_cts](validation/drv_power_cts.md) |
 | pin access | bp_quad, 1.18M cells | 2.6 s | | [CHANGELOG 1.0.8](../CHANGELOG.md) |
-| clock tree synthesis | swerv, cva6, coralnpu, jpeg_x20 (0.1-1.05M cells) | 13-118 s | | [drv_power_cts](validation/drv_power_cts.md#clock-tree-synthesis-attarnaivects) |
+| clock tree synthesis | swerv, cva6, coralnpu, jpeg_x20 (0.1-1.05M cells) | 13-118 s | | [drv_power_cts](validation/drv_power_cts.md#clock-tree-synthesis-attaralgocts) |
 | re-placement to a legal placement | superblue, 0.77-1.93M cells | 16-45 s | | [benchmarks.md](benchmarks.md#the-zoo-today) |
 
 On the CPU everything gives the same results; timing is about 2-4x faster than OpenROAD per placement-loop update

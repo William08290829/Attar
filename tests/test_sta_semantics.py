@@ -7,8 +7,8 @@ import numpy as np
 import torch
 
 from common import SMALL, attar, need  # (attar: puts the checkout on the path)
-from attar.timing.ir import T_COMB
-from attar.timing.sta import Timer, _latch_relationships
+from attar.eval.timing.ir import T_COMB
+from attar.eval.timing.sta import Timer, _latch_relationships
 
 
 
@@ -123,11 +123,11 @@ class IdealPinLatencyTest(unittest.TestCase):
 class EarlyLibraryTest(unittest.TestCase):
     """An Early library for the min analysis (OpenSTA's read_liberty -min; ICCAD 2015's): its tables after the Late
     ones, read by the min lanes at Liberty arc + lmin and by hold checks. Here the Early arrays are given in memory
-    (attar.timing.ir.arrays_min patched): a copy of the Late ones changes nothing, halved delays move hold only."""
+    (attar.eval.timing.ir.arrays_min patched): a copy of the Late ones changes nothing, halved delays move hold only."""
 
     def _time(self, early):
         from unittest import mock
-        from attar.timing import ir
+        from attar.eval.timing import ir
         from common import SMALL, need
         d = need(SMALL)
         d.restore('reference')

@@ -1,5 +1,276 @@
 # Changelog
 
+## 1.2.0
+
+The package is split in two; results are unchanged.
+- `attar.eval`: the measurements. `attar.timing`, `attar.route`, `attar.rules`, `attar.evaluator` and `attar.metrics`
+  move under it.
+- `attar.algo`: the engines, formerly `attar.naive`.
+- The old paths (`attar.naive`, `attar.timing.sta`, ...) still give the same modules, with a `DeprecationWarning`; they
+  are removed in 1.3.
+- Messages name the new paths (`algo.legalize`, `attar.eval.timing`): adjust filters that match their text. Recorded
+  names stay: fact provenance (`naive:...`), snapshots (`naive_gp`) and `GlobalRoutes.source`.
+- The C++ helpers and changed Triton kernels are compiled once more on first use.
+- `algo.global_route` on a design without the routing facts raises `MissingFacts` (it was an `IndexError`), as
+  `d.global_route` does; also on an unplaced design when `pos` is not given (it routed the positions as loaded).
+- The Colab notebooks still install 1.1.1 from PyPI and use its import paths.
+
+## 1.1.10
+
+Fixes
+- timing: `drv()` after an in-place netlist edit (`d.edit()`, the timer followed in place) failed with a pin-count
+  mismatch: the per-timer DRV limits were the ones from before the edit renumbered the pins. They are built again
+  when the design's nets or pin count changed.
+- timing: after an in-place resize (`d.resize` to masters the design uses), `drv()` checked the old master pins'
+  limits (max capacitance, slew, fanout load), silently: ORFS asap7 aes with 200 cells resized, the capacitance
+  slacks differed from a new timer's. `Timer.resized` now drops them.
+- timing: reading the timer's levels after an edit that added cells, before the next run (GPU timers, whose levels
+  the edit drops), rebuilt the timer and ran it at the last run's positions, which had a row too few: a device-side
+  assert on CUDA. The new cells now take the design's positions, the others the last run's.
+- netlist: `d.pin_names()` / `d.pin_index()` after an edit that only moves pins returned the old netlist's names:
+  the cache was keyed by the pin and cell counts, which such an edit keeps, while the pins are renumbered. An edit
+  now drops it.
+- Tests: `test_drv_after_an_edit`, `test_levels_after_an_edit_added_cells` (GPU), `test_drv_follows_an_in_place_resize`,
+  `test_pin_names_follow_a_move` (each fails on 1.1.9, the GPU one on a GPU), `test_lookups_across_edits` (a guard
+  for the lookups below).
+
+Speed (outputs identical: netlist, positions, timing, DRV and name lookups hashed before and after)
+- timing.inplace: the reachability of an edit's new cells was quadratic (and more) in the cells one edit adds; now
+  one grouping, the new cells in topological order (a new cell after the new cells driving it), one pass and a
+  check. NV_NVDLA_partition_c on the GPU (GB10-class hosts), one edit
+  inserting 2000 buffers: applying it 41 s -> 1.7-1.9 s (two runs); 5000 buffers: 360 s -> 2.6 s (one run).
+- timing.inplace: a chain of new cells each driven by a later one (a buffer inserted before the last one, again
+  and again, in one edit) took one pass per cell with the passes above: 800 such buffers 4.5 s -> 0.35 s to apply, 200 0.62 s -> 0.20 s.
+  Test: `test_a_chain_of_new_cells` (the timing a new timer's).
+- netlist.Edit: `pin('inst/PIN')` looks among the cell's pins, `cell(name)` and `connect` use a dict and a set
+  instead of scanning the edit's lists: building the 2000-buffer edit 2.0-2.2 s -> 1.2 s, the 5000-buffer one
+  9.9 s -> 4.7 s.
+- netlist.Edit: the default names of added cells and nets (`attar_buf_<k>`, `attar_cell_<k>`, `attar_net_<k>`, the
+  first free k) were found by scanning k from 0 for every name, quadratic in the names one edit adds; the scan now
+  resumes per base within an edit (whose names only grow), giving the same names: 10000 names 5.7 s -> 0.005 s,
+  5000 names 1.4 s -> 0.003 s. Test: `test_generated_names_are_the_first_free`.
+- Design: the cell-name maps grow with each edit instead of being rebuilt: 300 edits of one buffer each, each
+  followed by a name lookup, 8.1-8.6 s -> 2.9 s (1000 edits: 30 s -> 11 s, with the other speedups).
+- Design: the Liberty functions and `when` conditions are no longer deep-copied on every read of the timing
+  settings (each Timer build): 200 reads 0.94-0.95 s -> 0.80-0.81 s on NV_NVDLA_partition_c.
+
+## 1.1.9
+
+Fixes
+- naive.hotspot: a region's integer program could return routes with the present routes' overflow but more vias or
+  wire, and the region kept them. Stage 2 (least via_weight x vias + wire at the stage-1 overflow) started from the
+  stage-1 answer, which only bounds the overflow, and fell back to it when it found no better answer within its
+  limits; the region check then compared the exact overflow only. Now the program's answers (the present routes,
+  stage 1's, stage 2's) are compared in the program's order, overflow then cost, at a tie the present routes; and a
+  region keeps its routes unless its exact overflow, or at the same overflow its changed nets' via_weight x vias +
+  wire, goes down. The default routes change: on the 28 designs of the 1.1.8 table, 14 keep their routes bit for
+  bit, overflow is lower on edit_dist_a (67687 -> 67640) and matrix_mult_b (4917 -> 4911), 7637 -> 7638 on
+  des_perf_a, the same on the others; WL and vias move by at most 0.03% either way (later rounds start from other
+  routes). des_perf_a takes 105 s instead of 67 s (one region of round 6 on other routes: 48 s instead of 12 s); the
+  others the same time within noise (docs/validation/global_routing.md, 1.1.9 table). The wall-clock mode
+  (`work_limit=None`) has the same fix. Stage 2 itself now falls back to its start only when its answer is worse in
+  that order, overflow then cost: before, a stage-2 answer with less overflow but a higher cost than its start (stage
+  1 stopped short of the least overflow by its node limit) was dropped. On the 28 designs this changes no route (route
+  hashes as in the 1.1.9 table). Tests: `NeverWorseTest` (each check fails on 1.1.8; the stage-2 one also on 1.1.9's
+  first version).
+
+## 1.1.8
+
+Changes
+- naive.hotspot: with `work_limit` (the default), `cg_rounds='auto'` now runs column generation (10 rounds) when the
+  first round re-solves fewer than `cg_pieces=4000` pieces (new parameter; counted before solving it, and only up to
+  `cg_pieces`, so the choice stays deterministic and cheap), and none otherwise. 1.1.4-1.1.7 had none with
+  `work_limit`, which lost quality on small repairs: ORFS asap7 riscv32i +14% overflow, +6% WL, +32% vias against the
+  wall-clock mode (`work_limit=None, region_time=20`), and +5-16% vias on aes / ibex / jpeg / tinyRocket. Those now
+  get the wall-clock mode's overflow, with WL and vias within 0.5%. Repairs of 4000 pieces or more (des_perf_a, fft_b,
+  matrix_mult_b, edit_dist_a, superblue12, netcard_fast, bp_quad) keep 1.1.5's routes bit for bit, in 1.1.5's time
+  (-2.5% to +5.0% next to it under the same load; docs/validation/global_routing.md): there column generation took
+  2-3x the time for at most 2% less overflow. Few pieces do not always mean a fast column generation: on very
+  congested small repairs (ORFS nangate45 bp_be_top / bp_multi_top / swerv_wrapper before floorplan, 722-942 pieces)
+  it takes 2.8-4x the wall-clock mode's time (swerv_wrapper 804 s instead of 101 s with none) for 2.2-3.9% fewer vias
+  than with none, at about the same overflow (column generation to its end, `cg_tol=0`:
+  docs/validation/global_routing.md, under the 1.1.8 table). So with `work_limit` each region's column generation now
+  also stops once a round's new columns lower its LP objective (overflow first, then vias and wire, as the program
+  weighs them) by less than `cg_tol=0.02` of it (new parameter; deterministic: no clock; 0: to its end; the wall-clock
+  mode is unchanged). Against the wall-clock mode: swerv_wrapper 183 s (0.91x), bp_multi_top 50 s (0.50x), bp_be_top
+  36 s (0.46x) at its overflow or lower, vias within 0.2%; riscv32i and the other asap7 designs keep its overflow and
+  vias (within 0.5%); small repairs (column generation on) take 0.46-1.19x its time
+  (docs/validation/global_routing.md, 1.1.8 table, the source of the other overflow, WL and vias figures here; test10,
+  2 pieces, measured 1.84x next to a concurrent job). The price: pci_bridge32_a 1132 instead of 1110 overflow (+2.0%;
+  1.1.5: 1137), test4 242 instead of 241, matrix_mult_a 1311 instead of 1310 (columns that do not lower the LP bound
+  still help the integer program there). `stats` gains `cg_rounds` and `pieces_first` (the count, at least `cg_pieces`
+  once it reached it; None unless `cg_rounds='auto'` with `work_limit` counted it); without overflow `cg_rounds` is 0.
+  `cg_tol` is relative to the program's whole weighted LP objective (overflow at weight 1000 plus vias and wire).
+  Invalid `cg_rounds` / `cg_pieces` / `cg_tol` raise ValueError, and so does a knob that would be ignored: `cg_tol`
+  with `work_limit=None` or `cg_rounds=0`, `cg_pieces` unless `cg_rounds='auto'` with `work_limit`. Opt-outs:
+  `cg_rounds=0` gives 1.1.5-1.1.7's routes, `cg_tol=0` runs the column generation to its end. How the two defaults
+  were chosen: both are budgets, like `work_limit`, set on validation designs. `cg_tol=0.02` is the only one of 0,
+  0.001, 0.005 and 0.02 that kept nangate45 bp_be_top / bp_multi_top / swerv_wrapper within 1.2x of the wall-clock
+  mode's time. `cg_pieces=4000` lies in the gap between 2781 (matrix_mult_c) and 6802 (des_perf_a) first-round pieces:
+  any value from 2782 to 6802 gives the same routes on all 28 designs of the 1.1.8 table.
+
+## 1.1.7
+
+Fixes
+- timing: `Design.resize` no longer updates the timer in place with stale Liberty arc ids. The timer's library arrays
+  held the arcs of the used masters only, block by block in master order; a resize that dropped one master's last user
+  while another master came into use with as many arcs kept their count (the only check `Timer.resized` made) but
+  shifted the arc ids of the masters in between, so the incremental timing read other cells' tables, silently (ICCAD
+  2025 des, INVx13_SL -> INVx8_SL: TNS -9563 ps incremental instead of -2029.22 ps fresh). The arrays now hold every
+  master of the design's master list (`d.names['masters']`, which only grows; on every zoo design with a library it
+  is exactly the used masters when loaded), Late and Early alike, so a resize never shifts an arc id: freeing a master
+  updates the timer in place, and only a master new to the design rebuilds it. Arc ids depend on the design's master list, not on
+  what was timed before; the list only grows, so a resize to a master new to the design and back keeps that master's
+  arcs (the ids then differ from the design loaded again; the timing does not); `Timer.resized` and the arrays' cache compare the whole master list (a list rewritten at the
+  same length is not taken for the old one). An
+  interim fix that rebuilt the timer whenever the used masters changed was exact but made gate sizing rebuild on most
+  resizes (NVDLA greedy sizing stalled for hours). Netlist edits (`attar.timing.inplace`) already remapped the ids
+  (`lib_map`) and were not affected.
+  `tests/test_resize_arcs.py` reaches the equal-arc-count swap (one resize frees a master, a second brings it back
+  in place of another); it fails on 1.1.6.
+
+## 1.1.6
+
+Fixes
+- timing: pin clock latencies (`set_clock_latency` on pins; timing.json `pin_latency`, by pin index) now follow
+  netlist edits (`d.edit()`, which renumbers pins: `Edit.pin_map`), in timing.json's in-memory copy and in
+  `set_timing`'s. Before, the timer rebuilt after an edit read the old indices, so the latencies landed on other
+  pins, silently (ICCAD 2025 aes with clock buffers inserted by an ECO edit: TNS -11776 ps instead of -230 ps). Latencies on removed
+  pins are dropped with a warning, given after the timers are released (`d.pin_latency_dropped`, 0 on a new
+  design, counts the removed pins that had one in the copy the timer reads; those only in timing.json's copy that
+  `set_timing` overrides get a warning of their own and are not counted; the warnings point at the caller's line); `d.debuffer()` goes through the same path. Other constraints are by cell or port index
+  (not renumbered) and were not affected. `pin_latency_dropped` and the warning are in `docs/api.md` (Design).
+
+## 1.1.5
+
+Changes
+- naive.hotspot: `work_budget='auto'` (the default: 300000 with `work_limit`, None in the wall-clock mode
+  `work_limit=None`) bounds the rounds by re-solved pieces (deterministic; one budget for all the timing guard's
+  tries; a string other than 'auto' raises ValueError). The deterministic default (`work_limit=50`,
+  `work_budget` 300000) against the wall-clock mode `work_limit=None, region_time=20` (`work_budget` None), on cugr's
+  seed-0 routes (GB10; overflow before -> after / seconds; [validation](docs/validation/global_routing.md)):
+  pci_bridge32_b 122 -> 116 / 3.8 (116 / 5.7), des_perf_a 10295 -> 7637 / 68 (7483 / 181), matrix_mult_b 17058 ->
+  4917 / 316 (5128 / 263), edit_dist_a 84333 -> 67687 / 404 (65766 / 476). Routes are bit-identical across aarch64 machines; x86 and aarch64 can give different routes of the
+  same overflow.
+- route: `global_route(hotspot=True)` (off by default) on the default pattern engine too: `attar.naive.hotspot.repair`
+  on its routes when overflow remains, `hotspot_params` as with cugr. With `hotspot=False` the routes are bit for bit
+  1.1.4's.
+- naive.hotspot: `region_time=T` (None by default; wall-clock mode only, `work_limit=None`): a per-region time budget
+  (negotiation <= 0.4 T, checked between nets, then column generation and the integer programs share what is left:
+  a bound up to one Steiner tree and HiGHS's 0.5 s floor per program; with `work_limit` set it raises ValueError), so
+  rounds wait less on one large region (figures in the work_budget entry above: edit_dist_a 65766 in 476 s with
+  `work_budget` None; 1.1.4's wall-clock mode with `time_budget=1800` took 640-665 s to 68024-68191).
+  `region_time=None` is only the closest to 1.1.4's wall-clock routes, not bit for bit.
+- naive.hotspot: the candidate negotiation's Steiner steps search only to a distance limit (raised until a terminal
+  is in reach): the same trees (a test compares them with the unbounded search edge for edge), negotiation 1.3-2.7x
+  faster on large regions (hotspot end to end: test4 -18%, des_perf_a -15%, fft_b -31%, edit_dist_a -7%).
+
+## 1.1.4
+
+Changes
+- cugr: `hotspot=True` (off by default; `attar.naive.hotspot.repair`, also callable on any router's routes): an exact
+  repair of the overflow left after routing. The overflowing gcell edges are grouped into disjoint regions; in each,
+  the nets on full edges are re-solved inside the region (pins and border crossings fixed, layers kept) by an integer
+  program over candidate trees (negotiated rerouting plus column generation; `scipy.optimize.milp`): least overflow
+  first, then vias and wire. A region never gets worse, regions are solved in parallel processes, rounds run while the
+  overflow goes down. On designs with static timing the routes are timed first and the critical nets keep their
+  routes; a WNS / TNS guard repairs again with more nets frozen, or keeps the routes (`timing='auto'`). With
+  `wl_cap='auto'`, rounds where no piece gets longer come first on large repairs (with `work_limit`: from the first
+  round when it re-solves 10,000 (region, net) pairs or more; with `work_limit=None`: under a `time_budget` the first
+  round's pace would overrun). `global_route(timing=True, hotspot=True)` repairs after the timing-driven routing. On
+  the zoo's overflowing designs (three seeds, in the wall-clock mode `work_limit=None, time_budget=1800`; the default
+  `work_limit=50` takes no `time_budget` and gives other numbers): overflow -5% (pci_bridge32_b, fft_a) to -70%
+  (matrix_mult_b), -100% on mempool_tile_wrap and on two of three test10 seeds (the third unchanged, 16), test5 to its
+  lower bound 202, netcard_fast -55 to -60%, NS3K pl_u80 bp_quad -25%; vias -0.3 to -7.7% (mempool_tile_wrap +4 / +8
+  vias, test10 unchanged), wirelength down by up to 5% (netcard with `timing=True`: +0.03 to +0.26%); on these runs
+  WNS was never worse and TNS unchanged or better (bp_quad -10%), though the timing guard itself accepts WNS within
+  `timing_tol=1` ps and TNS within 1 ps + 1% of the routes before. Routes without overflow are not touched (156
+  designs bit for bit); with `hotspot=False` the routes are bit for bit 1.1.3's. Dependencies: numpy, scipy >= 1.10
+  (`scipy.optimize.milp` takes `node_limit`, which the deterministic default needs, from 1.9.3 and `mip_rel_gap` from
+  1.10; an older scipy raises ImportError). Deterministic by default: `work_limit=50` (each integer program stops
+  after 50 branch-and-bound nodes, LPs run to their end, no column generation: `cg_rounds='auto'` is 0 with
+  `work_limit`, 10 without; no decision reads the clock), the same routes under any load within one CPU architecture;
+  on cugr's seed-0 routes (GB10) pci_bridge32_b 122 -> 116 overflow in 4.5 s (with column generation, `cg_rounds=10`:
+  116 in 6.4 s), test4 245 / test5 207 (241 / 202 with it); `work_limit=None` is the opt-in wall-clock mode
+  (`time_limit`, `time_budget`; with the timing guard one budget for all its tries: none starts once it is spent).
+  Region workers: `max(1, torch.get_num_threads())` processes, each using about one core (torch at one thread; HiGHS's
+  and BLAS's own pools stay idle), spawned: a script that runs the repair keeps its top-level code under
+  `if __name__ == '__main__':` (the caller's `__main__` is not modified). `timing=1` / `np.bool_` are flags; per-net
+  weights must have shape (E,). A knob that would be ignored or misread raises ValueError: `time_budget` with
+  `work_limit` set, a `cg_rounds` / `wl_cap` string other than 'auto', `hotspot_params` without `hotspot=True`.
+  `hotspot_params` may set `verbose` (else the router's). With the timing guard, `stats['hotspot']['seconds']` covers
+  all its tries and timing runs.
+
+## 1.1.3
+
+Changes
+- cugr: `reselect=N` (off by default; `attar.naive.cugr_reselect`): up to N rounds of net-level concurrent
+  rerouting after the maze stage while overflow remains. The nets over an overflowing edge get candidate trees from
+  the maze on several cost maps; a relaxed joint choice (as DGR, DAC 2024) picks one per net, accepted in groups
+  only where the exact 2D overflow drops; then the layer DP and negotiation. A state counts only at lower overflow
+  and no more wirelength and vias than before the stage, so the result is never worse in any of the three
+  (`reselect_kw={'tol': None}` drops the wirelength / via guard: lower overflow at more of both, on edit_dist_a +13% wirelength and +14% vias). On the
+  15 zoo designs with overflow after cugr (three seeds): overflow -14% (des_perf_a) to -57% (matrix_mult_b),
+  -2.7 to -3.2% vias and -2.3 to -2.7% wirelength on des_perf_a, unchanged on 4; routes without overflow are not
+  touched (171 designs bit for bit). The maze's tree replacement is a function now (`replace`), as is the final
+  routes' construction (`build_routes`); with `reselect=0` the routes are bit for bit 1.1.2's.
+  Each round starts from the lowest-overflow state kept so far (a rejected round is undone first), and no round
+  runs once the 2D overflow is 0 (rounds can lower only the 2D overflow). Against continuing from the last round
+  (seed 0, 13 designs): total overflow -1.8% (fft_b 3,788 -> 3,428), 6 better, 5 slightly worse, 2 the same.
+  `reselect` and `reselect_kw` are the last parameters of `cugr.global_route`; `maze_margin_max` stays where 1.1.2
+  put it (after `maze_grow`), so positional calls as in 1.1.2 still work. A round takes at most
+  `reselect_kw={'max_nets': 50000}` nets (those with the most overflow on their wires; the largest round on the zoo
+  designs is 27,221, so it binds only on larger ones), and its CPU maze runs in `maze_workers` processes as the maze
+  stage's does.
+  The reselect round's joint choice runs under torch's deterministic algorithms (no float atomics on CUDA): routes
+  with `reselect=N` are bitwise reproducible. Its wirelength / via guard counts from the route tensors instead of
+  building the GlobalRoutes at each new lowest overflow.
+
+## 1.1.2
+
+Changes
+- cugr (`engine='cugr'`, and `timing=True`, which routes with it): the maze window's margin, 10 x 4^round gcells,
+  now stops growing at 160 (`maze_margin_max=160`; None: no cap, as before). On the most congested designs a
+  round of 640-gcell windows took hours (NS3K pl_u60 bp_quad did not finish in 6 hours; the stop rules are
+  checked only between rounds); it now finishes in about an hour with overflow 467,691. The cap is deterministic.
+  Over the zoo (172 designs, seed 0) 168 route bit for bit as in 1.1.1; ISPD 2015 mgc_fft_a (overflow 176 -> 177),
+  mgc_fft_b (3,897 -> 3,888), mgc_matrix_mult_a (1,537 -> 1,550) and mgc_superblue16_a (2,109 -> 1,987, 4.5x
+  faster) change.
+
+## 1.1.1
+
+Changes
+- `d.global_route(timing=True)`: timing-driven global routing on the cugr engine (`attar.naive.tdgr`). It implies
+  `engine='cugr'`, and `engine='pattern'` with it is an error; the default (the evaluation router) is unchanged. Plain
+  cugr routes first, keeping its state (cugr's new `keep_state=` / `warm=`), and its routes are timed. Each sink pin
+  gets a criticality weight from that setup slack. cugr then routes again from that state: only the critical nets are
+  ripped up, and each of their wires and vias also costs its first-order change of the sinks' weighted Elmore delay
+  (cugr's new `timing=` term: per-layer r and c, via resistance, the driver's Liberty resistance; in the torch DP and
+  the Triton kernels). Each critical net's tree is the one of the lowest weighted Elmore delay plus length among
+  Prim-Dijkstra trees of several alphas and one with a per-sink alpha by criticality
+  (`steiner_big.pd_edges(palpha=)`). Vias cost 2.5 instead of cugr's 1.5 in both runs. A guard keeps the overflow at
+  most the plain run's; where the plain run's overflow is above 1e-4 of its vias, a gate returns the plain run of the
+  lower overflow at via cost 2.5 or at cugr's 1.5 (so never above `engine='cugr'`'s), and a design with no critical
+  net gets the plain run. `max_rip=` caps the share of nets ripped up (fewer vias where many nets are critical; off by
+  default). Geomean against cugr:
+  - 30 ORFS / ICCAD 2025 designs over three seeds: WNS x0.65-0.66, TNS x0.61, vias +0.5%, wirelength +0.5%,
+    overflow 0, 2.3x cugr's time on the GPU (asap7 riscv32i closes timing: -10.1 ps to 0);
+  - the zoo's 127 timed designs below 1M cells: WNS x0.25, TNS x0.23, vias +8.7% (NS3K, whose lower layers are 37x
+    as resistive as its top one: +12%, WNS x0.16-0.19; the others +0.5%), wirelength +0.4%, overflow never above
+    cugr's;
+  - designs without per-layer RC (ICCAD 2015 superblue: `set_wire_rc` only): the routed parasitics have no wire RC,
+    as in OpenROAD, so wires carry no timing cost; nets made critical by cell delay are still ripped up and routed
+    again (their picked trees, via terms where cut resistances are given), so routes can differ from plain cugr at
+    via cost 2.5.
+
+  Review fixes (#5): the design's timing is checked before the plain run (`MissingFacts` at once, no plain routes
+  returned in its place); `timing=` takes 1 / `np.True_` as True and other non-dict values raise `TypeError`, as do
+  more than five positional arguments, a positional argument also given by keyword, and `timing=` / `warm=` /
+  `keep_state=` passed through to `tdgr.route` (it sets them); the Triton DP's `lam` terms are float64 (they were
+  float32 scalars; the same routes on the designs checked); no `IndexError` in the maze stage when no node of the
+  earlier trees carries a weight. A WNS between about -0.7 ps and 0 counts as met (1 ps normaliser: no pin reaches
+  `warm_w`), documented.
+
 ## 1.1.0
 
 **Upgrading.** An IR whose first Liberty file is not in fF and kohm (SKY130: `capacitive_load_unit (1, pf)`) and
@@ -34,9 +305,21 @@ Changes
   window 4x, so on designs the maze cannot repair the rounds grew to hours (ICCAD 2015 superblue18: over 2.5 h -> 962 s,
   overflow 1.29M against the evaluation router's 1.71M; Attar's netcard_fast placement 1,722 -> 945 s, same routes).
   `maze_time=` caps the maze stage's seconds (default: no cap).
-- `attar.rules.routing.capacity` (the capacities of both) runs its obstruction steps on the GPU for a CUDA design,
-  and a macro's OBS shapes as arrays: the same capacities, bit for bit; ISPD 2019 test10 41 -> 7 s. Standard-cell
+- `attar.rules.routing.capacity` (the capacities of both): below 4M standard-cell shapes (`GPU_SHAPES`) on the CPU
+  as before (a second or two, no GPU memory: `d.global_route()`'s peak GPU memory is 1.0.13's); above, on a CUDA
+  design, on the GPU in batches of 1M shapes (`GPU_CHUNK`; each rectangle keeps its place in the order, each edge's
+  blocked intervals are merged whole), a macro's OBS shapes as arrays: the same capacities, bit for bit. ISPD 2019
+  test6-10 (12-61M shapes) on a GB10: 12-36 s -> 3.5-6.4 s at 1.2-1.5 GB (all at once would take 6-15 GB; test10
+  overflowed a 12 GB GPU). `capacity(chunk=)`: 0 numpy, -1 all at once, n batches of n shapes. Standard-cell
   pins from the IR's shapes are placed on the GPU from 1M pins, also bit for bit (test10 1.8 -> 1.0 s).
+- cugr on older Triton (review of #4, on an RTX 3080 Ti with torch 2.4.1 / Triton 3.0.0): the GPU maze's kernels use
+  blocks of at least 32 (a warp): with 16-wide blocks on Triton 3.0 the trace-back's threads disagreed and a launch
+  never returned. Same routes on newer Triton; below Triton 3.0 cugr takes its torch / CPU paths. The maze's host
+  sweep loop is capped (an error, not a hang); the Triton DP's candidate index is 32-bit (`zk` >= 127 wrapped in 8
+  bits); `_trees` with no net spanning two gcells no longer raises; `rrr_batching` other than `'hash'` / `'boxes'`
+  raises; `maze_time` is also checked between the maze's negotiation rounds; `stats['restores']` counts returns to
+  the lowest-overflow state. Tests: a congested gcd (rip-up, Z candidates, maze, restore) for the Triton-vs-torch
+  DP, determinism, CPU and both mazes.
 - Large GPU-to-host copies in timer setup, global routing (both engines) and the PDN pin-access repair after
   legalization go through `attar._d2h.numpy`, which touches the host pages before the copy. On a GB10 (unified memory) a
   copy into never-touched pageable memory runs at about 100 MB/s: on superblue7 the first `d.timing()` spent 2-2.4 s and

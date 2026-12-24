@@ -1,7 +1,7 @@
 # Concepts
 
-Attar has three core objects: a **Design** holds the state, an **Evaluator** measures it, and **attar.naive**
-holds basic tensorized engines that change it.
+Attar has three parts: a **Design** holds the state; **attar.eval** measures it (the Evaluator and the OpenSTA / OpenROAD
+ports: timing, DRV, power, routing, rules, metrics); **attar.algo** holds the engines that change it.
 
 ## Facts, capabilities, provenance
 
@@ -73,11 +73,11 @@ height` rows tall), rail parity and the PDN rules below. A design can state more
 cell edge spacing (`LEF58_CELLEDGESPACINGTABLE`), cells larger than their SIZE box (OBS on an `OVERLAP` layer),
 cells bound to one type of row (rows of two sites of the same size, such as half-row-extended cells' `_UP` / `_DN`
 rows), hard placement blockages, fence regions, and cell heights that are not a whole number of rows. The source
-LEF / DEF name these at distillation (`d.manifest['rules_not_checked']`; `attar.rules.scope`). Then a placement can
+LEF / DEF name these at distillation (`d.manifest['rules_not_checked']`; `attar.eval.rules.scope`). Then a placement can
 pass every check and still be illegal, so `legality()` says so: `legal_checked` is the verdict of the rules it
 checks, `unchecked` lists the others, and `legal` is `True` only when nothing is left unchecked (`False` when a
 checked rule fails, `None`, unknown, otherwise). `d.status()` shows a `rules` and a `legality` line, the plot's
-badge reads "legality unknown", and `naive.legalize` / `detailed_place` warn once that their result keeps only the
+badge reads "legality unknown", and `algo.legalize` / `detailed_place` warn once that their result keeps only the
 rules Attar checks. In the zoo: the fence regions and hard blockages of 11 ISPD 2015 designs and ispd19_test5, and
 the soft blocks of IBM-HB+ (heights off the row grid); soft placement blockages (cva6, coralnpu) bind nothing.
 
@@ -130,10 +130,11 @@ ev.evaluate(metrics=('hpwl', 'steiner_wirelength', 'rudy', 'density_overflow', '
 
 Every metric also takes explicit positions, so it works inside an optimizer loop.
 
-## attar.naive
+## attar.algo
 
-Simple, tensorized engines, each a starting point to replace: `global_place` (ePlace / DREAMPlace electrostatics),
+Tensorized engines: they change the design. Each works as it is and can be replaced by your own; defaults may be tuned,
+and every parameter is a function argument. `global_place` (ePlace / DREAMPlace electrostatics),
 `legalize` (Abacus by row class, then the PDN steps above), `place` (both), `detailed_place` (OpenROAD dpo's moves,
-batched on any device), `cts`; for `before_fp`: `make_die`, `place_io`, `place_macros` (mixed-size GP, then macros on the
+batched on any device), `cts`, `global_route` (cugr, with `tdgr` and `hotspot`); for `before_fp`: `make_die`, `place_io`, `place_macros` (mixed-size GP, then macros on the
 grid that puts their pins on tracks; `packing=True` for block-level designs) and `floorplan` (all three).
-[features.md](features.md) has a line on each; timing, routing and edits are design methods ([api.md](api.md)).
+[features.md](features.md) has a line on each; timing, the OpenROAD-aligned routing and edits are design methods ([api.md](api.md)).

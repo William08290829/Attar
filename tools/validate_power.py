@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Attar's power analysis (attar.timing.power) against OpenSTA's report_power in OpenROAD, on the same netlist,
+"""Attar's power analysis (attar.eval.timing.power) against OpenSTA's report_power in OpenROAD, on the same netlist,
 placement and parasitics estimate.
 
 Per zoo design of after_fp/orfs_<platform> (its reference placement is ORFS's 3_3_place_gp):

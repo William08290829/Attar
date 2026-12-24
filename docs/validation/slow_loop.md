@@ -29,7 +29,7 @@ PLACE_DENSITY_LB_ADDON 0.2).
 
 **Placement (3_3).** `tools/orfs_roundtrip.py <design> <run> [identity|perturb|jitterN|def=<path>]` applies a
 placement to `3_3_place_gp.odb` (`read_def -incremental`) in a copy of the run; ORFS then runs resize, detailed
-placement, CTS, routing and reports. `--stage 3_2_place_iop` injects before global placement instead.
+placement, CTS, routing and reports.
 
 **Floorplan (2_1).** `tools/orfs_handoff.py <design> <run> <exported DEF> [tag]` applies Attar's die
 (`initialize_floorplan`, `make_tracks`), IO pins (`place_pin`, FIXED) and macros (FIRM) to `2_1_floorplan.odb`, saved

@@ -42,7 +42,7 @@ def read(path_or_text, ports_in=(), ports_out=(), design='', is_text=False):
     'clock_groups': [...],
     'path_delays': [{'kind': 'max'|'min', 'value', 'from', 'to': [(kind, name)] or None, 'ignore_clock_latency'}],
     'unsupported': {command: count}} with times and capacitances in the SDC's units (OpenSTA: the first Liberty
-    file's units; attar.timing.ir.attach converts them to ps / fF)."""
+    file's units; attar.eval.timing.ir.attach converts them to ps / fF)."""
     try:
         import tkinter
     except ImportError as e:

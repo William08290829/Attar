@@ -7,9 +7,9 @@ the manifest, the platform's `fastroute.tcl`, `global_route -congestion_iteratio
 
 ## 1. Parasitics from global routes (`Timer(parasitics='global_routing')`, `d.timing(routes=...)`)
 
-`attar.timing.grpar` ports OpenROAD's `estimate_parasitics -global_routing` (`est::MakeWireParasitics`) and OpenSTA's
+`attar.eval.timing.grpar` ports OpenROAD's `estimate_parasitics -global_routing` (`est::MakeWireParasitics`) and OpenSTA's
 reduction (`reduceToPiElmore`). Input: OpenROAD's routes (`write_global_route_segments`) and grt's pin model
-(`attar.route.pins_from_shapes`, checked against `write_pin_locations`). Truth: OpenSTA after `estimate_parasitics
+(`attar.eval.route.pins_from_shapes`, checked against `write_pin_locations`). Truth: OpenSTA after `estimate_parasitics
 -global_routing` on the same routes, and its SPEF (`tools/validate_gr_parasitics.py`).
 
 | design | pins | pin gcell = grt | loop nets | wire C (per net / total) | wire R (per net / total) | setup Pearson | setup MAE ps | max ps | WNS ours / OpenSTA ps | TNS err | hold MAE ps | re-time |
@@ -34,7 +34,7 @@ The cva6 residual comes from its two nets whose route forms a resistor loop: Ope
 depth-first tree, Attar over a breadth-first one. Nangate45 cut resistances are the LEF's (`RESISTANCE`, zoo
 `routing.cut_res`); the table uses the zoo alone (no `via_res=`, no `adjustment=`).
 
-## 2. The global router (`d.global_route()`, `attar.route.global_route`)
+## 2. The global router (`d.global_route()`, `attar.eval.route.global_route`)
 
 Gcell grid and edge capacities are OpenROAD's (exact per layer; Nangate45 with its fastroute.tcl per-layer
 adjustments). So are the pins and the trees: each pin's on-grid position and connection layer from its shapes
@@ -72,12 +72,12 @@ swerv, and slower on gcd. Limits: Attar leaves overflow where OpenROAD has none 
 layer) and uses up to 10% more vias. Slacks differ by a few ps per endpoint: WNS within 2 ps on 13 of 14; asap7
 riscv32i-mock-sram 9.6 ps apart; nangate45 tinyRocket's endpoint MAE is 11.5 ps, as its paths take other layers.
 
-### `engine='cugr'`: the global routing engine (`attar.naive.global_route`)
+### `engine='cugr'`: the global routing engine (`attar.algo.global_route`)
 
-`d.global_route(engine='cugr')` (`attar.naive.cugr`) routes the same pins and trees on the same grid and capacities, but
+`d.global_route(engine='cugr')` (`attar.algo.cugr`) routes the same pins and trees on the same grid and capacities, but
 as CUGR / CUGR 2.0 (Liu et al., DAC 2020; Liu & Young, DAC 2023) do: a layer DP over L / Z candidates per tree edge for
 all nets of a batch at once, negotiated rip-up and reroute, then maze routing (new trees) for what still overflows; the
-result is the state of the lowest overflow seen. It is an engine (`attar.naive`), not the evaluation router:
+result is the state of the lowest overflow seen. It is an engine (`attar.algo`), not the evaluation router:
 `d.global_route()` stays the OpenROAD-aligned router above ("pattern", or "default" in the tables below), whose routes
 score a placement as OpenROAD's would. Same 14 designs and placements; both routers run on a GB10 with other jobs
 running (times are not comparable to the table above):
@@ -99,7 +99,7 @@ running (times are not comparable to the table above):
 | nangate45 tinyRocket | 640,454 / 645,601 (-0.80%) | 0 (100) | 143,828 / 156,345 / 142,837 (+0.7%) | -117.5 / -118.6 |
 | nangate45 picorv32 | 323,192 / 323,942 (-0.23%) | 0 (48) | 83,288 / 88,531 / 83,961 (-0.8%) | -305.4 / -309.8 |
 
-No overflow on any of the 14 (OpenROAD: none either); vias 0-9% below the default router's and within -2.2 / +2.2%
+No overflow on any of the 14 (OpenROAD: none either); vias 0-10% below the default router's and within -2.2 / +2.2%
 of OpenROAD's; wirelength within -1.4 / +0.3% of OpenROAD's. Its DP, rip-up and reroute and maze run on the GPU
 (Triton kernels). On a GB10 with this run's other jobs paused (another user's jobs still on the GPU), it takes
 0.1-3.8 s on these designs (the default router: 0.2-1.6 s); on the ISPD contest placements below, 0.4-5 s on ISPD
@@ -130,6 +130,38 @@ cell orientations, so they differ with or without the rule). cugr times, before 
 | ICCAD 2015 superblue18 (pattern: 1.71M) | 1,289,144 | over 2.5 h | 962 s |
 | NS3K bp_quad, Attar placement at 70% utilization (pattern: 1.86M) | 1,391,672 | over 1 h | 518 s |
 | ICCAD 2025 netcard_fast, Attar placement | 285,543 | 1,722 s | 945 s |
+
+Since 1.1.2 the window's margin stops growing at 160 gcells (`maze_margin_max`; None: no cap): the slack rule is
+checked only between rounds, and on NS3K bp_quad (1.4M nets, ~200k still over an overflowing edge) a single round of
+640-gcell windows took hours. On the zoo (172 designs, seed 0) 168 route bit for bit as before; ISPD 2015 mgc_fft_a
+(overflow 176 -> 177), mgc_fft_b (3,897 -> 3,888), mgc_matrix_mult_a (1,537 -> 1,550) and mgc_superblue16_a (2,109 ->
+1,987; 804 s -> 179 s) change; ns3k_pl_u60 bp_quad now finishes (overflow 467,691) where it did not in 6 hours.
+
+**Reselect** (`reselect=8`, 1.1.3; off by default). After the maze, while overflow remains: the nets over an
+overflowing edge are ripped up together, each gets candidate trees from the maze on several cost maps, a relaxed
+joint choice (softmax per net, expected 2D demand, Adam with Gumbel noise and an annealed temperature, as DGR, DAC
+2024) picks one per net, and the choices are accepted in hashed groups only where they lower the exact 2D overflow;
+then the layer DP and negotiation. A state counts only at lower overflow and no more wirelength and vias than
+before the stage, so it never trades them. On the 15 zoo designs with overflow after cugr, three seeds (GB10):
+
+| design | overflow 3D, cugr -> reselect (seeds 0 / 1 / 2) | vias | WL |
+|---|---|---|---|
+| ISPD 2015 mgc_des_perf_a | 10,295 / 10,363 / 10,504 -> 8,885 / 8,962 / 8,781 | -2.7 to -3.2% | -2.3 to -2.7% |
+| ISPD 2015 mgc_matrix_mult_b | 17,058 / 14,861 / 17,906 -> 7,320 / 7,232 / 7,462 | -3.0 to -5.0% | -5.9 to -7.5% |
+| ISPD 2015 mgc_matrix_mult_a | 1,550 / 1,543 / 1,524 -> 1,354 / 1,366 / 1,327 | -0.1% | -0.0 to -0.3% |
+| ISPD 2015 mgc_matrix_mult_c | 1,207 / 1,213 / 1,214 -> 1,055 / 1,060 / 1,055 | -0.0% | -0.1% |
+| ISPD 2015 mgc_pci_bridge32_a | 1,596 / 1,452 / 1,562 -> 1,492 / 1,443 / 1,528 | -0.0 to -0.1% | -0.4 to -1.6% |
+| ISPD 2015 mgc_pci_bridge32_b | 122 / 127 / 131 -> 116 / 118 / 124 | -0.0% | -0.0 to -0.1% |
+| ISPD 2015 mgc_fft_a | 177 / 177 / 176 -> 170 / 172 / 172 | -0.0% | -0.0% |
+| ISPD 2015 mgc_fft_b | 3,888 / 3,851 / 3,714 -> 3,786 / 3,746 / 3,714 | -0.0 to -2.9% | -0.0 to -0.9% |
+| ISPD 2019 test4 | 310 / 303 / 308 -> 271 / 267 / 288 | -0.0% | -0.0 to -0.1% |
+| ISPD 2019 test5 | 227 / 230 / 227 -> 206 / 205 / 205 | -0.0 to -0.1% | -0.0% |
+| ICCAD 2025 NV_NVDLA_partition_c | 10 / 13 / 29 -> 4 / 3 / 11 | -0.0% | -0.0% (WNS the same) |
+| ISPD 2019 test10, ICCAD 2025 mempool_tile_wrap, ISPD 2015 mgc_edit_dist_a, mgc_superblue16_a | unchanged | 0 | 0 |
+
+Unchanged: no candidate lowered the 2D overflow (superblue16_a, test10), the overflow left is 3D only (mempool),
+or every lower-overflow state cost wirelength (edit_dist_a). Designs routed without overflow: reselect does not
+run, the routes are bit for bit cugr's (171 designs).
 
 On Attar's own placements of the congested ICCAD 2025 designs, over hashing seeds (`seed` 0-2): mempool_tile_wrap
 877-1321 (pattern) -> 0 / 4 / 3 (50-55 s), NV_NVDLA_partition_c 4040 -> 53 / 8 / 78 (370-396 s), netcard_fast
@@ -355,9 +387,9 @@ mgc_pci_bridge32_a). Time: about the same in geomean (0.98x), faster on most NS3
 **Timing.** WNS is better on 85, the same on 18 and worse on 31 of the 134 timed designs; on half of them within 4% of
 pattern's WNS, but not always. On asap7 jpeg_x20, WNS -13.1 ns against -5.9 ns: its 20-way `ena` input net runs on the
 low layers under cugr (9.0 ns of wire delay against 2.8 ns); on ICCAD 2025 ariane -44 ps against -28 ps; on the
-overfilled NS3K ariane133 placements it swings both ways (80% utilization about 2x worse, 70% about 3x better). cugr is
-not timing-driven: for timing-critical designs keep the default `engine='pattern'` (a timing-driven cugr, `timing=True`,
-is planned for 1.2).
+overfilled NS3K ariane133 placements it swings both ways (80% utilization about 2x worse, 70% about 3x better). cugr
+alone is not timing-driven: for timing-critical designs keep the default `engine='pattern'`, or add its timing term with
+`timing=True` (below).
 
 ISPD 2018 / 2019 contest placements against OpenROAD's `global_route` (`-congestion_iterations 30
 -allow_congestion`, adjustment 0) run by an older OpenROAD build (aarch64 docker image; not the image above). Its
@@ -395,6 +427,275 @@ Attar's pin for such nets), so under Attar's model at least 202 overflow is forc
 OpenROAD's on the large designs; the excess is in nets of 11 pins or more, and this OpenROAD derates the upper
 layers by their line-to-via pitch (Metal6 / Metal8 2.5x less capacity than Attar's track count), which keeps its
 routes lower.
+
+### `timing=True`: timing-driven GR on the cugr engine (`attar.algo.tdgr`)
+
+`d.global_route(timing=True)` (`attar.algo.tdgr`; it implies `engine='cugr'`) is cugr with one more cost term. Each
+sink pin gets a criticality weight from its setup slack in the timing of plain cugr's routes:
+`sigmoid(10 (-slack / |WNS| - 0.5))`, boosted by the number of violating worst paths through the pin. Every wire and
+via of a tree edge then also costs `lam` times its first-order change of the sinks' weighted Elmore delay. This uses
+the per-layer r and c of the GR parasitics, the downstream weights and capacitance, the upstream wire resistance,
+and the driver's resistance (the slope of its Liberty delay table). So critical nets take low-R layers and short
+paths. The weight decays over the rip-up rounds, so critical nets still give way where overflow remains.
+
+The tree of each critical net is picked among several by its weighted Elmore delay plus length. The candidates
+are Prim-Dijkstra trees of alpha 0.3 (grt's), 0, 0.45, 0.6, 0.8 and 1, plus one tree with a per-sink alpha (the
+sink's weight over the net's largest). That last tree gives the critical sinks short paths from the driver and joins
+the other sinks as a spanning tree. The weights come from routed timing (placement slack misses critical pins:
+asap7 riscv32i has no violation at placement). TDGR first routes with plain cugr and times its routes. The timed run
+then starts from that run's final state: only the nets with a weight of at least 0.5 are ripped up and routed again
+with the timing term, first, and the negotiation and maze stages clean up the overflow as usual. Where overflow
+remains, a guard routes again with the same weights on grt's trees (then also at decay 0.5), and otherwise returns
+the plain run, keeping the lowest overflow.
+
+Starting from cugr's state halves the run time against routing from scratch with weights from the evaluation router
+(the table's numbers), with the same results: on 30 designs WNS x0.657 against x0.659 and TNS x0.609 against x0.604
+of cugr's, vias +2.6% against +2.8%, overflow 0. Over seeds 1 and 2 on nine noisy designs it is within 0.4%. On 12
+designs timed one at a time on one GPU it takes 2.3x cugr's time (from 4.1x); most of the rest is the plain run, the
+timing analysis, and the timed run, which still rips up most nets on designs where most paths fail (coralnpu: 94% of
+the pins carry a weight).
+
+Most of the extra vias are on the most critical nets, which climb to the low-resistance layers. That climb is the
+gain: a via cost in the timing term (a fictitious via resistance; the ICCAD 2025 tech's vias have none) gives the
+gain up at once (aes_cipher_top WNS -57 back to -100 ps). Ripping up fewer nets (a weight of 0.8 or 0.95 instead of
+0.5) saves only 0.3-0.6% of vias. Instead TDGR routes with a via cost of 2.5 instead of cugr's 1.5 (`via_cost=`), in
+both runs. Critical nets still climb, and the others keep fewer vias. On 30 designs at seeds 0, 1 and 2:
+
+| seed | vias vs cugr (1.5 / 2.5) | WNS vs cugr (1.5 / 2.5) | TNS vs cugr (1.5 / 2.5) | WL (1.5 / 2.5) |
+|---|---|---|---|---|
+| 0 | +2.56% / +0.56% | x0.657 / x0.660 | x0.609 / x0.616 | +0.02% / +0.43% |
+| 1 | +2.62% / +0.52% | x0.650 / x0.653 | x0.608 / x0.614 | +0.04% / +0.50% |
+| 2 | +2.59% / +0.53% | x0.652 / x0.655 | x0.605 / x0.613 | +0.04% / +0.47% |
+
+Designs without per-layer RC (e.g. ICCAD 2015 superblue: only `set_wire_rc`): the routed parasitics have no wire RC,
+as in OpenROAD (`estimate_parasitics -global_routing` takes `set_layer_rc`, else the LEF's layer RC, never
+`set_wire_rc`), so `timing=True` is plain cugr there (at `via_cost=2.5`, or at cugr's own where the gate picks it).
+
+On NS3K (91 designs of the full zoo) vias grow 12% on average: that tech's lower layers are 37x as resistive as M11
+and most nets are critical, so the climb pays (WNS x0.16-0.19 of cugr's). `max_rip=0.25` (at most a quarter of the
+nets ripped up) halves the extra vias on ns3k swerv at the same WNS, but ns3k aes then keeps half its gain (x0.086
+instead of x0.044); it stays off by default.
+
+Overflow is 0 on all of them. The dearer via only in the timed run (the plain run at 1.5) gives vias +0.9% at
+slightly worse timing. Re-weighting after the timed run (time it, rip up the nets that became critical, from the
+timed run's state) gained nothing.
+
+It was compared with cugr on 30 designs (at cugr's via cost); the table shows 15 of them. ORFS designs use the reference placements; the ICCAD 2025 designs use
+a `d.place()` placement. WNS and TNS come from `d.timing(routes=...)`, in ps:
+
+| design | WNS cugr / tdgr | TNS cugr / tdgr | vias tdgr vs cugr | WL | overflow cugr / tdgr |
+|---|---|---|---|---|---|
+| asap7 aes | -7.2 / -6.3 | -62 / -50 | -0.0% | +0.0% | 0 / 0 |
+| asap7 cva6 | -63.5 / -61.1 | -3,557 / -3,288 | +0.0% | +0.0% | 0 / 0 |
+| asap7 jpeg | -93.5 / -87.5 | -21,218 / -19,301 | +0.7% | +0.1% | 0 / 0 |
+| asap7 riscv32i | -10.1 / 0.0 | -1,378 / 0 | +0.1% | +0.1% | 0 / 0 |
+| asap7 riscv32i-mock-sram | -63.4 / -30.1 | -18,828 / -3,722 | +1.1% | +0.2% | 0 / 0 |
+| asap7 swerv | -112.8 / -105.3 | -1,426 / -1,247 | +0.0% | +0.0% | 0 / 0 |
+| nangate45 jpeg | -81.4 / -76.1 | -29,508 / -25,698 | +0.8% | -0.1% | 0 / 0 |
+| nangate45 swerv | -700.7 / -666.0 | -399,109 / -340,697 | -0.1% | -0.3% | 0 / 0 |
+| iccad2025 aes | -98.3 / -48.0 | -11,578 / -3,462 | +1.9% | -0.0% | 0 / 0 |
+| iccad2025 aes_cipher_top | -135.7 / -56.1 | -17,697 / -5,489 | +3.3% | -0.3% | 0 / 0 |
+| iccad2025 ac97_top | -372.8 / -153.8 | -269,451 / -129,634 | +12.0% | +0.0% | 0 / 0 |
+| iccad2025 fpu | -511.7 / -465.1 | -11,044 / -8,679 | +2.5% | -0.2% | 0 / 0 |
+| iccad2025 mc_top | -168.2 / -135.2 | -68,298 / -49,277 | +5.6% | -0.3% | 0 / 0 |
+| iccad2025 pci_bridge32 | -819.7 / -257.5 | -739,448 / -185,517 | +7.2% | +0.2% | 0 / 0 |
+| iccad2025 ariane | -303.8 / -276.4 | -302,494 / -248,386 | +0.9% | -0.1% | 0 / 0 |
+
+Geometric means over the 29 designs with negative WNS, leaving out riscv32i (which closes):
+
+- WNS x0.82 and TNS x0.75 of cugr's.
+- By suite: asap7 x0.91 / x0.83; nangate45 x0.98 / x0.94; iccad2025 x0.64 / x0.58.
+- Vias +2.9% (iccad2025 +6.8%, the others +1.0%).
+- Wirelength +0.0%.
+- Run time 2.3x cugr's on the GPU (see above).
+- Overflow 0 on all 30; the guard acted on ariane, mc_top and nangate45 swerv.
+
+The gains hold on placements the defaults were not tuned on. On 16 designs placed by `d.place()` at another seed
+(the ORFS ones without their reference placement), WNS goes to x0.70 and TNS to x0.60 of cugr's, with vias +4.3%.
+WNS improves on all 16 (ac97 -387 to -149, pci -776 to -312, nangate45 ibex -74 to -23), and overflow is 0
+throughout.
+
+On the congested ICCAD 2025 designs, cugr with 16 maze rounds now routes mempool_tile_wrap to an overflow of 1-3
+and NV_NVDLA_partition_c to 14-20, far below the gate (1e-4 of the vias, about 110-135). TDGR therefore runs on
+both. Over three seeds (WNS ps, TNS M ps):
+
+| design | seed | cugr WNS / TNS / ov | TDGR at via cost 1.5 | TDGR at 2.5 (default) |
+|---|---|---|---|---|
+| mempool_tile_wrap | 0 | -1320 / -12.88 / 3 | -1273 / -12.62 / 1, vias +7.4% | -1276 / -13.00 / 1, vias +2.6% |
+| mempool_tile_wrap | 1 | -1310 / -13.18 / 1 | -1277 / -13.06 / 0, vias +8.5% | -1314 / -13.21 / 1, vias -1.5% |
+| mempool_tile_wrap | 2 | -1313 / -13.18 / 1 | -1274 / -13.07 / 0, vias +8.5% | -1281 / -12.70 / 0, vias +1.7% |
+| NV_NVDLA_partition_c | 0 | -1964 / -43.79 / 20 | -1972 / -43.73 / 1, vias +3.7% | -1851 / -43.13 / 2, vias -0.3% |
+| NV_NVDLA_partition_c | 1 | -1958 / -43.61 / 17 | -1928 / -42.93 / 5, vias +3.6% | -1803 / -43.47 / 2, vias -0.4% |
+| NV_NVDLA_partition_c | 2 | -1986 / -43.56 / 14 | -1809 / -43.19 / 0, vias +3.5% | -1776 / -43.70 / 2, vias -0.2% |
+
+Overflow is never above cugr's (the guard's retry on grt's trees often brings it lower). The gains there are small,
+because most of the path delay is not in the wires. The gate (`congested=1e-4`) stays: it only catches the old
+regime, where cugr leaves an overflow of about 1000 and the timing term adds more. Where it fires, plain cugr also
+routes at its own via cost (1.5) and the plain run of the lower overflow is returned (the 1.5 one on a tie), so the
+overflow is never above `engine='cugr'`'s; WNS can then differ from cugr's when the 2.5 run wins (large designs
+below).
+
+WNS is worse than cugr's on two designs, asap7 and nangate45 picorv32, by 1.3 and 0.9 ps. Hold slack is never worse.
+
+The gain depends on how much of the path delay is wire resistance. Scaling the routed wires' R by 0.3 on the
+violating nets bounds it: riscv32i-mock-sram -63 to -23 ps, pci_bridge32 -820 to -228 ps, but nangate45 jpeg only
+-81 to -78 ps. There, cell delay dominates.
+
+**Hotspot repair** (`hotspot=True`, 1.1.4; off by default; `attar.algo.hotspot.repair`). After routing, while
+overflow remains: the overflowing gcell edges grouped into disjoint regions; in each, its nets on full edges
+re-solved inside it, pins and border crossings fixed, by an integer program over candidate trees (least overflow,
+then vias and wire); a region never gets worse (since 1.1.9 in that order: it keeps its routes unless its exact overflow,
+or at the same overflow its changed nets' via_weight x vias + wire, goes down). On designs with static timing the critical nets keep their routes
+and a WNS / TNS guard checks the result. Zoo designs with overflow after cugr, in the wall-clock mode: `hotspot_params={'work_limit':
+None, 'time_budget': 1800}` (so `cg_rounds` 10, `time_limit=20` s per program, `work_budget` None (its default in
+this mode since 1.1.5), `region_time=None`, the other parameters their defaults; from 1.1.5 on the closest setting, not bit for bit), GB10 (1.1.1 base; spot checks on 1.1.4 match; the default `work_limit=50` gives other numbers):
+
+| design | overflow 3D, cugr -> hotspot (seeds 0 / 1 / 2) | vias | WL | WNS / TNS |
+|---|---|---|---|---|
+| ispd2019 test5 | 227 / 230 / 227 -> 202 / 202 / 202 (lower bound 202) | -0.4 to -0.5% | -0.01 to -0.08% | – |
+| ispd2019 test4 | 310 / 303 / 308 -> 241 / 241 / 241 | -0.5% | -0.15% | – |
+| ispd2019 test10 | 16 / 16 / 16 -> 16 / 0 / 0 | 0% | 0% | – |
+| mgc_pci_bridge32_a | 1596 / 1452 / 1562 -> 1110 / 1120 / 1296 | -1.6 to -2.0% | -1.0 to -1.2% | – |
+| mgc_pci_bridge32_b | 122 / 127 / 131 -> 116 / 117 / 116 | -0.3 to -0.4% | -0.3% | – |
+| mgc_fft_a | 176 / 177 / 176 -> 166 / 166 / 166 | -1.1 to -1.3% | -1.0 to -1.4% | – |
+| mgc_fft_b | 3897 / 3845 / 3801 -> 2898 / 2855 / 2867 | -7.0 to -7.7% | -2.2 to -2.6% | – |
+| mgc_des_perf_a | 10295 / 10363 / 10504 -> 7498 / 7458 / 7545 | -4.3 to -4.9% | -2.2 to -2.5% | – |
+| mgc_edit_dist_a | 84333 / 84131 / 84047 -> 70988 / 70267 / 70197 | -3.7 to -4.3% | -2.4 to -2.8% | – |
+| mgc_matrix_mult_a | 1537 / 1537 / 1529 -> 1307 / 1307 / 1306 | -0.6 to -0.8% | -0.3 to -0.4% | – |
+| mgc_matrix_mult_b | 17058 / 14861 / 17906 -> 5182 / 4776 / 5053 | -4.1 to -4.8% | -4.3 to -5.0% | – |
+| mgc_matrix_mult_c | 1207 / 1213 / 1214 -> 1031 / 1031 / 1031 | -0.4% | -0.2% | – |
+| iccad2025 NV_NVDLA_partition_c | 10 / 13 / 29 -> 2 / 3 / 17 | -0.02 to -0.04% | -0.02 to -0.05% | same / same |
+| iccad2025 mempool_tile_wrap | 1 / 3 / 0 -> 0 / 0 / 0 | +4 / +8 vias | 0% | same / same |
+| iccad2025 netcard_fast (placed) | 285543 / 284690 / 290479 -> 118260 / 128337 / 126490 | -5.8 to -6.9% | -0.04 to -0.26% | same / same |
+| ns3k pl_u80 bp_quad | 1383105 / 1381567 / 1391801 -> 1047334 / 1034545 / 1040839 | -3.3 to -3.9% | -0.4 to -0.5% | same or better / -9 to -10% |
+
+Default mode against the wall-clock mode with a per-region budget (1.1.5, column generation off in the default mode;
+from 1.1.8 it runs on repairs under 4000 first-round pieces, so pci_bridge32_b (563 pieces) takes 5 s there, same
+overflow: see the 1.1.8 table below; GB10; cugr's seed-0
+routes in the zoo placement; the deterministic default `work_limit=50` with `work_budget` 300000, and `work_limit=None,
+region_time=20` with `work_budget` None; overflow 3D after / seconds of the repair):
+
+| design | cugr overflow 3D | default | `work_limit=None, region_time=20` |
+|---|---|---|---|
+| mgc_pci_bridge32_b | 122 | 116 / 3.8 s | 116 / 5.7 s |
+| mgc_des_perf_a | 10295 | 7637 / 68 s | 7483 / 181 s |
+| mgc_matrix_mult_b | 17058 | 4917 / 316 s | 5128 / 263 s |
+| mgc_edit_dist_a | 84333 | 67687 / 404 s | 65766 / 476 s |
+
+1.1.8 default against the wall-clock mode (GB10, with a second GB10-class host for some reference runs, same host per
+design; cugr's seed-0 routes; the default `work_limit=50`, `cg_pieces=4000`, `cg_tol=0.02` against `work_limit=None,
+region_time=20`; 1.1.5 default: column generation off; WL in um; Δ and (x) against the wall-clock mode; times carry
+about ±20% noise from concurrent jobs, test10's 1.84x included). With column generation on, small repairs take
+0.46-1.19x the wall-clock mode's time:
+
+| design | first-round pieces | wall-clock mode: overflow / WL / vias / s | 1.1.5 default: overflow (Δ) / WL Δ / vias Δ | 1.1.8 default: overflow (Δ) / WL Δ / vias Δ / s (x) | column generation |
+|---|---|---|---|---|---|
+| ns3k_pl_u80_bp_quad | 318712 | 1126693 / 34512661 / 9917003 / 497 s | 1216342 (+8.0%) / -0.61% / +2.52% | 1216342 (+8.0%) / -0.61% / +2.52% / as 1.1.5 (next table) | off |
+| ispd2015_mgc_superblue12 (posdir) | 147391 | 73097 / 40979068 / 9177848 / 429 s | 78611 (+7.5%) / -0.24% / +0.41% | 78611 (+7.5%) / -0.24% / +0.41% / as 1.1.5 (next table) | off |
+| iccad2025_netcard_fast (posdir) | 102822 | 155407 / 4017988 / 2721283 / 766 s | 105815 (-31.9%) / -0.10% / +5.25% | 105815 (-31.9%) / -0.10% / +5.25% / as 1.1.5 (next table) | off |
+| ispd2015_mgc_edit_dist_a | 31751 | 66860 / 5574321 / 590561 / 459 s | 67687 (+1.2%) / -0.16% / +0.49% | 67687 (+1.2%) / -0.16% / +0.49% / as 1.1.5 (next table) | off |
+| ispd2015_mgc_matrix_mult_b | 14626 | 5285 / 4295316 / 554355 / 253 s | 4917 (-7.0%) / -0.31% / -0.29% | 4917 (-7.0%) / -0.31% / -0.29% / as 1.1.5 (next table) | off |
+| ispd2015_mgc_fft_b | 7369 | 2838 / 1183542 / 136698 / 87 s | 2907 (+2.4%) / +0.21% / +0.50% | 2907 (+2.4%) / +0.21% / +0.50% / as 1.1.5 (next table) | off |
+| ispd2015_mgc_des_perf_a | 6802 | 7497 / 2814660 / 428536 / 179 s | 7637 (+1.9%) / +0.01% / +0.12% | 7637 (+1.9%) / +0.01% / +0.12% / as 1.1.5 (next table) | off |
+| ispd2015_mgc_matrix_mult_c (posdir) | 2781 | 1031 / 3809352 / 551994 / 26 s | 1041 (+1.0%) / +0.02% / +0.01% | 1031 (+0.0%) / +0.01% / +0.01% / 15 s (0.59x) | on |
+| ispd2015_mgc_matrix_mult_a (posdir) | 2468 | 1310 / 4217226 / 558037 / 30 s | 1325 (+1.1%) / +0.03% / +0.06% | 1311 (+0.1%) / +0.03% / +0.04% / 19 s (0.63x) | on |
+| ispd2015_mgc_pci_bridge32_a | 2385 | 1110 / 738822 / 111684 / 56 s | 1137 (+2.4%) / +0.03% / +0.12% | 1132 (+2.0%) / +0.02% / +0.08% / 55 s (0.97x) | on |
+| iccad2025_NV_NVDLA_partition_c (posdir) | 1791 | 3 / 2784554 / 1345854 / 30 s | 6 (+100.0%) / +0.01% / +0.01% | 3 (+0.0%) / +0.01% / +0.01% / 20 s (0.65x) | on |
+| ispd2019_test4 | 1033 | 241 / 6319272 / 243547 / 27 s | 245 (+1.7%) / +0.01% / +0.03% | 242 (+0.4%) / +0.01% / +0.04% / 14 s (0.53x) | on |
+| before_fp orfs_nangate45_swerv_wrapper | 942 | 32791 / 174220 / 215559 / 201 s | 32481 (-0.9%) / +3.36% / +2.83% | 32478 (-1.0%) / +3.25% / +0.20% / 183 s (0.91x) | on |
+| before_fp orfs_nangate45_bp_multi_top | 800 | 79848 / 301951 / 255717 / 101 s | 79797 (-0.1%) / +0.57% / +2.21% | 79753 (-0.1%) / +0.43% / +0.01% / 50 s (0.50x) | on |
+| before_fp orfs_nangate45_bp_be_top | 722 | 30127 / 126728 / 145658 / 79 s | 30110 (-0.1%) / +0.48% / +3.87% | 30100 (-0.1%) / +0.35% / -0.14% / 36 s (0.46x) | on |
+| ispd2015_mgc_fft_a (posdir) | 585 | 166 / 1050402 / 132637 / 14 s | 166 (+0.0%) / +0.11% / +0.09% | 166 (+0.0%) / +0.06% / +0.10% / 8 s (0.57x) | on |
+| ispd2015_mgc_pci_bridge32_b (posdir) | 563 | 116 / 1010835 / 119942 / 6 s | 116 (+0.0%) / +0.01% / +0.02% | 116 (+0.0%) / +0.01% / +0.02% / 5 s (0.82x) | on |
+| iccad2025_NV_NVDLA_partition_c | 522 | 0 / 2537800 / 1306422 / 15 s | 0 (+0.0%) / +0.00% / +0.01% | 0 (+0.0%) / +0.02% / +0.03% / 8 s (0.55x) | on |
+| ispd2019_test5 | 464 | 202 / 1105785 / 55243 / 6 s | 207 (+2.5%) / +0.00% / +0.04% | 202 (+0.0%) / -0.00% / +0.03% / 5 s (0.86x) | on |
+| before_fp orfs_asap7_riscv32i | 415 | 2724 / 7090 / 14004 / 21 s | 3115 (+14.4%) / +6.16% / +31.62% | 2724 (+0.0%) / +0.04% / +0.00% / 22 s (1.06x) | on |
+| before_fp orfs_nangate45_ariane136 | 400 | 44675 / 213849 / 433459 / 12 s | 44675 (+0.0%) / +0.06% / +1.30% | 44675 (+0.0%) / +0.00% / +0.00% / 12 s (1.03x) | on |
+| before_fp orfs_asap7_ibex | 400 | 5335 / 5476 / 33659 / 15 s | 5335 (+0.0%) / +0.05% / +10.90% | 5335 (+0.0%) / -0.11% / +0.22% / 10 s (0.67x) | on |
+| before_fp orfs_asap7_jpeg | 400 | 5966 / 6911 / 77577 / 8 s | 5966 (+0.0%) / +0.00% / +5.21% | 5966 (+0.0%) / +0.06% / +0.01% / 8 s (1.12x) | on |
+| before_fp orfs_asap7_aes | 400 | 869 / 1126 / 13360 / 8 s | 869 (+0.0%) / +0.27% / +16.24% | 869 (+0.0%) / -0.09% / +0.46% / 8 s (0.93x) | on |
+| before_fp orfs_asap7_tinyRocket | 400 | 5295 / 5783 / 51351 / 11 s | 5295 (+0.0%) / +0.03% / +7.90% | 5295 (+0.0%) / +0.02% / +0.01% / 12 s (1.10x) | on |
+| ispd2015_mgc_superblue11_a | 138 | 0 / 42945397 / 5648781 / 11 s | 0 (+0.0%) / +0.00% / +0.00% | 0 (+0.0%) / +0.00% / +0.00% / 12 s (1.12x) | on |
+| iccad2025_mempool_tile_wrap | 18 | 0 / 1467411 / 1159573 / 3 s | 0 (+0.0%) / +0.00% / +0.00% | 0 (+0.0%) / +0.00% / +0.00% / 3 s (1.19x) | on |
+| ispd2019_test10 | 2 | 16 / 34495978 / 7477029 / 32 s | 16 (+0.0%) / +0.00% / +0.00% | 16 (+0.0%) / +0.00% / +0.00% / 58 s (1.84x) | on |
+
+Column generation to its end (`cg_tol=0`, the 1.1.8 code before the early stop, 651cb99) on the three congested
+small repairs, against none (1.1.5) and the early stop (1.1.8); the wall-clock, 1.1.5 and `cg_tol=0` runs on a second
+GB10-class host, the 1.1.8 runs on GB10; Δ and (x) against the wall-clock mode:
+
+| design | first-round pieces | wall-clock mode: overflow / s | 1.1.5 (none): overflow / vias Δ / s | `cg_tol=0`: overflow / vias Δ / s (x) | 1.1.8: overflow / vias Δ / s (x) |
+|---|---|---|---|---|---|
+| before_fp orfs_nangate45_swerv_wrapper | 942 | 32791 / 201 s | 32481 / +2.83% / 101 s | 32501 / +0.24% / 804 s (4.00x) | 32478 / +0.20% / 183 s (0.91x) |
+| before_fp orfs_nangate45_bp_multi_top | 800 | 79848 / 101 s | 79797 / +2.21% / 39 s | 79735 / +0.06% / 322 s (3.19x) | 79753 / +0.01% / 50 s (0.50x) |
+| before_fp orfs_nangate45_bp_be_top | 722 | 30127 / 79 s | 30110 / +3.87% / 32 s | 30062 / -0.04% / 222 s (2.82x) | 30100 / -0.14% / 36 s (0.46x) |
+
+Repairs of 4000 first-round pieces or more (column generation off): 1.1.8 against 1.1.5 (`release-1.1.5`), the same
+routes bit for bit and the same overflow; the first three ran one after the other, the other four as
+1.1.5 / 1.1.8 pairs side by side under a load of about 55-60, so compare times within a row only (their absolute times
+are 1.8-3.3x the sweep's above). 1.1.8 counts the first round's pieces only up to `cg_pieces`:
+
+| design | route hash (both) | 1.1.5 | 1.1.8 |
+|---|---|---|---|
+| ispd2015_mgc_fft_b | fa0341b11996 | 31.4 s | 30.6 s |
+| ispd2015_mgc_des_perf_a | 954633471626 | 73.9 s | 77.6 s |
+| ispd2015_mgc_superblue12 (posdir) | 8cf248556553 | 208.6 s | 214.0 s |
+| ns3k_pl_u80_bp_quad | ca19e9c1eef2 | 705.0 s | 714.1 s |
+| ispd2015_mgc_matrix_mult_b | f99f8546076c | 842.6 s | 847.3 s |
+| ispd2015_mgc_edit_dist_a | 182cd40d141d | 1292.1 s | 1310.5 s |
+| iccad2025_netcard_fast (posdir) | 4217b3e335fd | 3722.2 s | 3715.6 s |
+
+1.1.9 default against 1.1.8 default (`release-1.1.8`), the same 28 designs and settings as the 1.1.8 table (cugr's
+seed-0 routes, `work_limit=50`, `cg_pieces=4000`, `cg_tol=0.02`). 1.1.9 fixes the region program's fallback: before,
+stage 2 started from the stage-1 answer and fell back to it, and the region was kept at equal overflow; so a region
+could come back with the same overflow and more vias or wire. Each pair ran one after the other on one host (netcard_fast, test5,
+pci_bridge32_b, mempool_tile_wrap and the asap7 aes / ibex / jpeg on GB10, the others on a second GB10-class host, one
+job at a time); WL in um; Δ against 1.1.8; route hashes as in the table above (1.1.8's equal those measured for its
+table). 14 of 28 keep their routes bit for bit; overflow is lower on edit_dist_a (-47) and matrix_mult_b (-6), one
+higher on des_perf_a, the same on the other 25; WL and vias move by at most 0.03%, either way (a region is never worse when it is solved,
+but the later rounds then start from other routes). Times are the same within noise
+except des_perf_a: 105 s instead of 67 s, in three runs of each (104-105 s against 67 s); its rounds 0-5 take the
+same time, and its slowest region in round 6, on other routes than 1.1.8's there, takes 48 s instead of 12 s. The
+wall-clock mode (`work_limit=None`) has the same fix; its rows above were measured before it, and were not run again:
+
+| design | first-round pieces | 1.1.8: overflow / WL / vias / s | 1.1.9: overflow (Δ) / WL Δ / vias Δ / s | route hash 1.1.8 -> 1.1.9 |
+|---|---|---|---|---|
+| ns3k_pl_u80_bp_quad | 318712 | 1216342 / 34303295 / 10166853 / 171 s | 1216342 (+0) / +0 / +0 / 171 s | same (ca19e9c1eef2) |
+| ispd2015_mgc_superblue12 (posdir) | 147391 | 78611 / 40881783 / 9215808 / 164 s | 78611 (+0) / -8 / +0 / 173 s | 8cf248556553 -> d65517181abe |
+| iccad2025_netcard_fast (posdir) | 102822 | 105815 / 4014122 / 2864249 / 1618 s | 105815 (+0) / +10 / -30 / 1637 s | 4217b3e335fd -> 58680088494e |
+| ispd2015_mgc_edit_dist_a | 31751 | 67687 / 5565540 / 593433 / 392 s | 67640 (-47) / -27 / -27 / 382 s | 182cd40d141d -> a3698a5fb19b |
+| ispd2015_mgc_matrix_mult_b | 14626 | 4917 / 4281873 / 552731 / 296 s | 4911 (-6) / -75 / +25 / 305 s | f99f8546076c -> ad19857c4d9a |
+| ispd2015_mgc_fft_b | 7369 | 2907 / 1186077 / 137377 / 27 s | 2907 (+0) / -273 / +20 / 27 s | fa0341b11996 -> cd1b3d1a6f65 |
+| ispd2015_mgc_des_perf_a | 6802 | 7637 / 2814975 / 429064 / 67 s | 7638 (+1) / +231 / +52 / 105 s | 954633471626 -> 1c90c5fc7479 |
+| ispd2015_mgc_matrix_mult_c (posdir) | 2781 | 1031 / 3809643 / 552042 / 14 s | 1031 (+0) / -51 / -16 / 14 s | 81f8b14f1601 -> 29b13cba7b6a |
+| ispd2015_mgc_matrix_mult_a (posdir) | 2468 | 1311 / 4218354 / 558241 / 17 s | 1311 (+0) / -99 / -5 / 17 s | ca927931acca -> 7f02f36d5293 |
+| ispd2015_mgc_pci_bridge32_a | 2385 | 1132 / 738993 / 111774 / 51 s | 1132 (+0) / +0 / +0 / 50 s | same (b1d2784203c2) |
+| iccad2025_NV_NVDLA_partition_c (posdir) | 1791 | 3 / 2784910 / 1345960 / 18 s | 3 (+0) / -88 / -28 / 18 s | 06e8f9e17448 -> 6a94e59d018b |
+| ispd2019_test4 | 1033 | 242 / 6319857 / 243640 / 13 s | 242 (+0) / -117 / -51 / 13 s | 1c9edb200731 -> b3b39f9d83e3 |
+| before_fp orfs_nangate45_swerv_wrapper | 942 | 32478 / 179874 / 215986 / 176 s | 32478 (+0) / +29 / +8 / 177 s | 7bdc66e0b5ce -> 0795cd6ffda2 |
+| before_fp orfs_nangate45_bp_multi_top | 800 | 79753 / 303245 / 255747 / 47 s | 79753 (+0) / +0 / +0 / 48 s | same (3682dc624501) |
+| before_fp orfs_nangate45_bp_be_top | 722 | 30100 / 127169 / 145459 / 34 s | 30100 (+0) / +0 / +0 / 34 s | same (f9525407525c) |
+| ispd2015_mgc_fft_a (posdir) | 585 | 166 / 1051077 / 132764 / 7 s | 166 (+0) / -3 / -1 / 7 s | acfd78d974a7 -> b3285fcf1e65 |
+| ispd2015_mgc_pci_bridge32_b (posdir) | 563 | 116 / 1010931 / 119966 / 4 s | 116 (+0) / -3 / +0 / 4 s | 6da59fa1432a -> 661580e910dc |
+| iccad2025_NV_NVDLA_partition_c | 522 | 0 / 2538265 / 1306794 / 6 s | 0 (+0) / +0 / +0 / 6 s | same (a6548922438d) |
+| ispd2019_test5 | 464 | 202 / 1105773 / 55260 / 4 s | 202 (+0) / +9 / +0 / 4 s | 36af5ed583f6 -> 3bc207569dc8 |
+| before_fp orfs_asap7_riscv32i | 415 | 2724 / 7093 / 14004 / 19 s | 2724 (+0) / +0 / +0 / 19 s | same (817c6bd5a1d4) |
+| before_fp orfs_asap7_aes | 400 | 869 / 1125 / 13422 / 6 s | 869 (+0) / +0 / +0 / 6 s | same (850de79728de) |
+| before_fp orfs_asap7_ibex | 400 | 5335 / 5470 / 33733 / 7 s | 5335 (+0) / +0 / +0 / 7 s | same (3ee70cf8b981) |
+| before_fp orfs_asap7_jpeg | 400 | 5966 / 6915 / 77586 / 6 s | 5966 (+0) / +0 / +0 / 6 s | same (f7e897b03c10) |
+| before_fp orfs_asap7_tinyRocket | 400 | 5295 / 5784 / 51357 / 9 s | 5295 (+0) / +0 / +0 / 10 s | same (5d334b274514) |
+| before_fp orfs_nangate45_ariane136 | 400 | 44675 / 213849 / 433459 / 10 s | 44675 (+0) / +0 / +0 / 10 s | same (4c31717daa49) |
+| ispd2015_mgc_superblue11_a | 138 | 0 / 42945430 / 5648792 / 11 s | 0 (+0) / +0 / +0 / 11 s | same (1341f4382f12) |
+| iccad2025_mempool_tile_wrap | 18 | 0 / 1467411 / 1159573 / 2 s | 0 (+0) / +0 / +0 / 2 s | same (fa3c0d9374dc) |
+| ispd2019_test10 | 2 | 16 / 34495978 / 7477029 / 55 s | 16 (+0) / +0 / +0 / 53 s | same (dce3cfd2fa7e) |
+
+With `timing=True, hotspot=True`: netcard_fast overflow -58 to -60% (vias -4.0 to -5.8%, WL +0.03 to +0.26%, WNS
+the same), bp_quad -25% (TNS -10%), NV_NVDLA_partition_c 1 / 4 / 4 -> 0 / 0 / 4. Routes without overflow are not
+touched: 156 zoo designs (seed 0) bit for bit with `hotspot=True`. The region programs run under a per-program time
+limit (`time_limit=20` s), so on a loaded machine a result can be a little weaker (pci_bridge32_a seed 0: 1110 alone,
+1194 next to other jobs). Without timing (`timing=None`) the repair is timing-blind: on netcard_fast WNS went from
+-91.1 to -150.8 ns; with the critical nets frozen it does not move. `wl_cap='auto'`: on netcard_fast the uncapped
+rounds alone reach 206142 in the budget, capped from the first round (it re-solves over 10000 nets) 109413; with no budget, or a budget the first round's pace
+fits, it is not used (results as uncapped, bit for bit).
 
 ## 3. Ranking placements as OpenROAD's router does
 

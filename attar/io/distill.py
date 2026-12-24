@@ -118,7 +118,7 @@ def distill(def_path, lef_paths, out_dir, lib_paths=(), extra=None, reference=No
     missing = [m for m in used if m not in macros]
     if missing:
         raise ValueError('masters not in the LEF files: %s' % ', '.join(missing[:10]))
-    from ..rules.scope import from_sources
+    from ..eval.rules.scope import from_sources
     rules_not_checked = from_sources(macros, tech, used, d)
     mid = {m: i for i, m in enumerate(used)}
     m_size = np.array([[q(macros[m].w), q(macros[m].h)] for m in used], np.int32).reshape(-1, 2)
@@ -298,7 +298,7 @@ def distill(def_path, lef_paths, out_dir, lib_paths=(), extra=None, reference=No
         # counted, not stored yet, so 'constraints' is not claimed
         'not_stored': {k: int(v) for k, v in (('placement_blockages', d['blockages']), ('fence_regions', d['regions']),
                                               ('region_groups', d['groups'])) if v},
-        # placement rules the source states that Evaluator.legality() does not check (attar.rules.scope)
+        # placement rules the source states that Evaluator.legality() does not check (attar.eval.rules.scope)
         'rules_not_checked': rules_not_checked,
         'fidelity': 'F1' if lib_paths else 'F2',
         'reference_placement': reference,

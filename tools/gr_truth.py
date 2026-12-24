@@ -10,7 +10,7 @@ On the ORFS run's 3_3_place_gp.odb (the placement the zoo design was distilled f
   - writes the routes (write_global_route_segments), the pins' on-grid positions (write_pin_locations), the
     parasitics (estimate_parasitics -global_routing -spef_file) and every endpoint's setup and hold slack,
   - dumps every master's pin shapes (master frame, in odb order) and every IO pin's shapes: grt's pin model
-    (attar.route.pins) reads them.
+    (attar.eval.route.groutes.pins_from_shapes) reads them.
 Cached in orfs_runs/gr_par/<run key>/. usage: gr_truth.py <design | platform/design> ... [--redo]"""
 import argparse
 import json

@@ -1,6 +1,6 @@
 # before_fp hand-off: Attar floorplans in ORFS
 
-Each `before_fp/orfs_asap7` design is floorplanned by `attar.naive` (`d.floorplan(utilization=u)`: die, IO pins,
+Each `before_fp/orfs_asap7` design is floorplanned by `attar.algo` (`d.floorplan(utilization=u)`: die, IO pins,
 macros on their routing tracks), exported, and handed to ORFS with `tools/orfs_handoff.py <design> <run> <def>
 --until 3_5_place_dp`. ORFS adds tapcells and the PDN, then runs global placement, resizing and detailed placement.
 Checks, in ORFS: `check_placement`; max slew / capacitance / fanout violations (estimated parasitics); ERROR and
@@ -98,7 +98,7 @@ That leaves 8.5 um, where no repair strap fits (`set_debug_level PDN Channel 2`)
 stripe is repaired. Whether a channel is repairable depends on where the stripes fall, which Attar's macro legalizer
 does not know.
 
-**In the zoo:** all eight. ariane133 stays despite its tight failure (a limit of the naive macro legalizer): it is
+**In the zoo:** all eight. ariane133 stays despite its tight failure (a limit of the macro legalizer): it is
 the most used macro-placement benchmark.
 
 Reproduce: `tools/fp_handoff_sweep.py nangate45/<design> ... --lanes 3 --cores 4`; floorplans and DEFs in

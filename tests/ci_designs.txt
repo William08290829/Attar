@@ -1,0 +1,34 @@
+# Zoo designs the CI downloads from the Hugging Face Hub before the tests (one per line; # comments).
+# A test whose design is not here skips. Add the design here when a new test needs one; the CI cache key is this
+# file's hash, so an edit downloads again.
+after_fp/gsrc_place/p1Unit_AR1.0_WS02
+after_fp/iccad2025/aes
+after_fp/iccad2025/des
+after_fp/iccad2025/des3
+after_fp/ispd2005/adaptec1
+after_fp/ispd2015/mgc_des_perf_a
+after_fp/ispd2018/test1
+after_fp/ispd2019/test4
+after_fp/ispd2024/ariane133_51
+after_fp/ns3k/aes
+after_fp/ns3k/gcd
+after_fp/ns3k/serv
+after_fp/orfs_asap7/aes
+after_fp/orfs_asap7/coralnpu
+after_fp/orfs_asap7/cva6
+after_fp/orfs_asap7/gcd
+after_fp/orfs_asap7/riscv32i
+after_fp/orfs_asap7/riscv32i-mock-sram
+after_fp/orfs_nangate45/ibex
+before_fp/gsrc_hard/n10
+before_fp/gsrc_hard/n100
+before_fp/gsrc_hard/n30
+before_fp/gsrc_hard/n50
+before_fp/gsrc_soft/n10
+before_fp/ispd2006_hb/ibm01
+before_fp/mcnc/ami33
+before_fp/mcnc/ami49
+before_fp/mcnc/apte
+before_fp/orfs_asap7/aes
+before_fp/orfs_asap7/riscv32i
+before_fp/orfs_asap7/tinyRocket

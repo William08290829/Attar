@@ -1,4 +1,4 @@
-"""Design rules (attar.timing.drv), power (attar.timing.power), the Liberty and SDC data they read, and propagated
+"""Design rules (attar.eval.timing.drv), power (attar.eval.timing.power), the Liberty and SDC data they read, and propagated
 clocks. Agreement with OpenSTA is checked by tools/validate_drv.py, validate_power.py and validate_cts.py; these tests
 check the plumbing on the zoo's small designs."""
 import math
@@ -103,7 +103,7 @@ class DrvPowerTest(unittest.TestCase):
 
 class CtsTest(unittest.TestCase):
     def test_cts_gcd(self):
-        import attar.naive as N
+        import attar.algo as N
         from attar.io.distill import N_CLOCK
         d = need(SMALL)
         d.restore('reference')
@@ -120,7 +120,7 @@ class CtsTest(unittest.TestCase):
         self.assertTrue(all(v[0] > 0 and v[0] < float('inf') for v in ca.values()))     # timed through the tree
         new = [k for k, n in enumerate(d.names['nets']) if n.startswith('attar_cts_net')]
         self.assertTrue(all(d.raw['n_flags'][k] & N_CLOCK for k in new))
-        # CRPR (attar.timing.crpr): every check covered by the entries, a credit between 0 and the largest late /
+        # CRPR (attar.eval.timing.crpr): every check covered by the entries, a credit between 0 and the largest late /
         # early difference at a clock pin, deterministic
         self.assertIsNotNone(r.crpr)
         self.assertEqual(r.crpr['uncovered'], 0)
@@ -136,7 +136,7 @@ class CtsTest(unittest.TestCase):
         self.assertTrue(torch.equal(r.setup, r2.setup) and torch.equal(r.hold, r2.hold))
         # the tree's buffers are OpenROAD's inferred clock buffers (ASAP7: BUFx*, not the HB* hold buffers)
         import importlib
-        C = importlib.import_module('attar.naive.cts')
+        C = importlib.import_module('attar.algo.cts')
         cb = C._clock_buffers(d)
         self.assertTrue(cb and all('BUF' in b.upper() for b in cb))
         used = {d.names['masters'][int(d.raw['c_master'][c])] for c, n in enumerate(d.names['cells'])
@@ -146,7 +146,7 @@ class CtsTest(unittest.TestCase):
 
     def test_bisect_span(self):
         import importlib
-        C = importlib.import_module('attar.naive.cts')
+        C = importlib.import_module('attar.algo.cts')
         rng = np.random.default_rng(0)
         xy = rng.uniform(0, 400, (500, 2))
         groups = C._bisect(xy, np.arange(500), 20, 50.0)
@@ -163,7 +163,7 @@ class LibraryCacheTest(unittest.TestCase):
         import shutil
         import tempfile
         from attar import paths
-        from attar.timing import ir
+        from attar.eval.timing import ir
         src = os.path.join(paths.zoo_dir(), 'libraries', 'nangate45_typical')
         if not os.path.exists(os.path.join(src, 'library.safetensors')):
             self.skipTest('no local nangate45_typical bundle')
@@ -182,7 +182,7 @@ class LevelizeTest(unittest.TestCase):
     def test_cycle_broken_at_latch(self):
         """A cycle a -> b -> c -> a whose c -> a edge is a latch D -> Q arc: that edge is dropped, levels follow the
         rest (OpenSTA's levelization never follows latch D -> Q arcs)."""
-        from attar.timing.sta import Timer
+        from attar.eval.timing.sta import Timer
         fr = np.array([0, 1, 2]); to = np.array([1, 2, 0])
         lev, dropped = Timer._levelize(3, fr, to, prefer=np.array([False, False, True]))
         self.assertEqual(dropped, 1)

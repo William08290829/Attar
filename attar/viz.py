@@ -49,7 +49,7 @@ def _legal_status(d, pos, own):
         out = o.cpu().numpy()
     unknown = []
     if own and d.has('placement') and 'rows' in d.facts and bool(d.movable.any()):
-        from .evaluator import Evaluator
+        from .eval.evaluator import Evaluator
         L = Evaluator(d).legality()
         judged = True
         if not L['legal_checked']:
@@ -221,7 +221,7 @@ LOAD_MAX = 1.5          # load maps (demand / capacity) saturate here: the same 
 
 
 def _gp_grid(d, bins, n_mov):
-    """Global placement's bin grid over the core (attar.naive.gp: default_bins(#movable) per side), halved until a bin
+    """Global placement's bin grid over the core (attar.algo.gp: default_bins(#movable) per side), halved until a bin
     spans at least two rows: finer bins alias the rows into stripes. bins: given per side (int or (nx, ny))."""
     from .kernels import Grid, default_bins
     n = bins
@@ -240,7 +240,7 @@ def _edges(g):
 
 
 def tiles_density(d, pos=None, bins=None):
-    """Cell density as global placement defines it (attar.naive.gp): per bin, the movable cell area over the free area
+    """Cell density as global placement defines it (attar.algo.gp): per bin, the movable cell area over the free area
     (bin minus fixed objects and area without rows), on GP's grid (_gp_grid). The overflow at target density 1: the
     area above the free area, summed over the bins, over the movable area.
     -> (map [ny][nx], NaN where no free area; x edges; y edges; stats)."""
@@ -267,12 +267,12 @@ def tiles_density(d, pos=None, bins=None):
 
 
 def tiles_pin_access(d, pos=None, bins=None):
-    """OpenROAD dpl's PDN rule, weighted as in the PDN-aware row DP (attar.naive.lg._pdn_dp): w_pa for every cell with a
-    signal pin on a PDN pin blockage of its layer (attar.rules.pdn.conflicts), summed per bin of the global placement grid.
+    """OpenROAD dpl's PDN rule, weighted as in the PDN-aware row DP (attar.algo.lg._pdn_dp): w_pa for every cell with a
+    signal pin on a PDN pin blockage of its layer (attar.eval.rules.pdn.conflicts), summed per bin of the global placement grid.
     -> (map [ny][nx], NaN where 0; x edges; y edges; stats)."""
     import torch
-    from .rules import pdn as PDN
-    from .naive.lg import W_PA
+    from .eval.rules import pdn as PDN
+    from .algo.lg import W_PA
     p = d.pos if pos is None else pos
     conf = PDN.conflicts(d, pos=p) & ((d.flags & (TERMINAL | ASIDE)) == 0)
     g = _gp_grid(d, bins, int(d.movable.sum()))
@@ -290,10 +290,10 @@ def tiles_pin_access(d, pos=None, bins=None):
 
 
 def tiles_unreachable_pins(d, pos=None, bins=None):
-    """Signal pins the router cannot reach past the PDN (Evaluator.pin_access, attar.rules.pin_access), counted per bin
+    """Signal pins the router cannot reach past the PDN (Evaluator.pin_access, attar.eval.rules.pin_access), counted per bin
     of the global placement grid. -> (map [ny][nx], NaN where 0; x edges; y edges; stats)."""
     import torch
-    from .rules import pin_access as PA
+    from .eval.rules import pin_access as PA
     p = d.pos if pos is None else pos
     bp, st = PA.blocked_pins(d, pos=p)
     g = _gp_grid(d, bins, int(d.movable.sum()))
@@ -316,7 +316,7 @@ def tiles_gr_overflow(d, pos=None, adjustment=None):
     r = d.gr_overflow(pos, adjustment=adjustment, maps=True)
     dh, dv, ch, cv = r['demand_h'], r['demand_v'], r['cap_h'], r['cap_v']
     ny, nx = dh.shape
-    eh = (dh[:, :-1] + dh[:, 1:]) / 2; ev = (dv[:-1, :] + dv[1:, :]) / 2       # as attar.rules.routing.edge_overflow
+    eh = (dh[:, :-1] + dh[:, 1:]) / 2; ev = (dv[:-1, :] + dv[1:, :]) / 2       # as attar.eval.rules.routing.edge_overflow
     ratio = lambda e, c: np.where(c > 0, e / np.maximum(c, 1e-9), np.where(e > 0, np.inf, 0.0))  # noqa: E731
     uh, uv = ratio(eh, ch), ratio(ev, cv)
     m = np.zeros((ny, nx))
@@ -377,7 +377,7 @@ def _draw_tiles(fig, ax, d, t, kind, pos, bins, adjustment):
         bar = (('edge load', 'demand / capacity') if kind == 'gr_overflow' else ('density', 'cell / free area'))
         bar = (bar[0], *load_ticks, 1.0)
     else:
-        from .naive.lg import W_PA
+        from .algo.lg import W_PA
         if kind == 'pin_access':
             m, xe, ye, note = tiles_pin_access(d, pos, bins)
         else:

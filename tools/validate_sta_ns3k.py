@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Attar's timer (attar.timing.sta) against OpenSTA in OpenROAD on NS3K designs (zoo after_fp/ns3k), same inputs on both.
+"""Attar's timer (attar.eval.timing.sta) against OpenSTA in OpenROAD on NS3K designs (zoo after_fp/ns3k), same inputs on both.
 
 The NS3K zoo designs are floorplans (no placement), so per design:
   inputs: the kit's x4 LEFs (tech, cells, the design's macros), its Liberty files (NS3K 5T cells, fakeram macros), the
@@ -13,7 +13,7 @@ The NS3K zoo designs are floorplans (no placement), so per design:
 Reports what tools/validate_sta.py reports.
 --edit: netlist edits (attar.netlist) before the export, the same on both sides through the DEF (edit_recipe: buffers
 on the big signal nets, a second buffer on some of those, clones of cells with several loads, a buffer behind an input
-port), then attar.naive.legalize; OpenSTA always runs again (work dir sta_ns3k_edit). The placement before the edits
+port), then attar.algo.legalize; OpenSTA always runs again (work dir sta_ns3k_edit). The placement before the edits
 is the plain run's (sta_ns3k/<design>/pos.pt) when there is one.
 usage: validate_sta_ns3k.py <design> ... [--work DIR] [--json out] [--edit]"""
 import argparse
@@ -29,8 +29,8 @@ import torch
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import attar  # noqa: E402
-from attar import naive
-from attar.timing import ir as timing  # noqa: E402
+from attar import algo
+from attar.eval.timing import ir as timing  # noqa: E402
 from orfs_roundtrip import RUNS, orfs, w  # noqa: E402
 from validate_sta import DUMP_TCL, INF, compare  # noqa: E402
 
@@ -246,7 +246,7 @@ def main():
         edits = None
         if a.edit:                                                   # edit, legalize, export; OpenSTA runs again
             edits = edit_recipe(d)
-            naive.legalize(d, verbose=False)
+            algo.legalize(d, verbose=False)
             for f in ('truth.tsv', 'truth.json'):
                 if os.path.exists(os.path.join(out, f)):
                     os.remove(os.path.join(out, f))
@@ -256,7 +256,7 @@ def main():
             d.export(def_path)
         ref, meta = truth(design, out, lefs, libs, def_path, sdc, rc)
         sync = torch.cuda.synchronize if dev == 'cuda' else (lambda: None)
-        from attar.timing.sta import Timer
+        from attar.eval.timing.sta import Timer
         T = Timer(d); res = T.run(); sync()
         sec = INF
         for _ in range(5):

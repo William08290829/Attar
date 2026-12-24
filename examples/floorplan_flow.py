@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""From an ORFS floorplan (IO pins and macros unplaced) to a legal placement with the Naive engines only.
+"""From an ORFS floorplan (IO pins and macros unplaced) to a legal placement with attar.algo only.
 Each step's answer becomes a fact that unlocks the next step.
 
 usage: python3 examples/floorplan_flow.py [zoo name, default before_fp/orfs_asap7/tinyRocket]"""
@@ -12,7 +12,7 @@ import torch
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
 import attar  # noqa: E402
-from attar import naive  # noqa: E402
+from attar import algo  # noqa: E402
 
 name = sys.argv[1] if len(sys.argv) > 1 else 'before_fp/orfs_asap7/tinyRocket'
 dev = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -27,12 +27,12 @@ def step(label, fn):
 
 
 print('%-34s can do: %s' % ('loaded (IO pins, macros unplaced)', ', '.join(d.capabilities())))
-step('1. place_io (name order)', lambda: naive.place_io(d, verbose=False))
-step('2. place_macros (mixed-size GP)', lambda: naive.place_macros(d, verbose=False))
-step('3. global_place', lambda: naive.global_place(d, verbose=False))
-step('4. place_io again (net-aware)', lambda: naive.place_io(d, verbose=False))
-step('5. global_place', lambda: naive.global_place(d, verbose=False))
-step('6. legalize', lambda: naive.legalize(d, verbose=False))
+step('1. place_io (name order)', lambda: algo.place_io(d, verbose=False))
+step('2. place_macros (mixed-size GP)', lambda: algo.place_macros(d, verbose=False))
+step('3. global_place', lambda: algo.global_place(d, verbose=False))
+step('4. place_io again (net-aware)', lambda: algo.place_io(d, verbose=False))
+step('5. global_place', lambda: algo.global_place(d, verbose=False))
+step('6. legalize', lambda: algo.legalize(d, verbose=False))
 ev = attar.Evaluator(d)
 print('\nHPWL %.4g, legal %s, %.1fs in all' % (ev.hpwl().item(), ev.legality()['legal'], time.time() - t0))
 print('facts:', {k: v for k, v in d.facts.items() if k.startswith('floorplan')})

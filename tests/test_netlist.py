@@ -6,7 +6,7 @@ import numpy as np
 import torch
 
 from common import DEV, MEDIUM, need, attar, source_lefs
-from attar import naive, netlist
+from attar import algo, netlist
 from attar.io.deffile import read_def
 from attar.io.distill import D_OUT
 
@@ -61,7 +61,7 @@ class NetlistEditTest(unittest.TestCase):
         T = d.timing().timer
         pb = [int(e.pin_map[P]), int(e.pin_map[P + 1])]                          # the buffer's A and Y
         self.assertGreater(float(T.amax[pb[1]].max()), float(T.amax[pb[0]].max()))
-        naive.legalize(d, verbose=False)                                  # the buffer goes onto the rows
+        algo.legalize(d, verbose=False)                                  # the buffer goes onto the rows
         self.assertTrue(attar.Evaluator(d).legality()['legal'])
         with tempfile.TemporaryDirectory() as t:
             d.export(t + '/buf.def')
@@ -145,6 +145,68 @@ class NetlistEditTest(unittest.TestCase):
             b, n2 = e.insert_buffer(d.names['nets'][k], [name], name='my_buf')
         self.assertEqual(d.names['cells'][b], 'my_buf')
         self.assertEqual(int(d.n_ptr[n2 + 1] - d.n_ptr[n2]), 2)
+
+    def test_generated_names_are_the_first_free(self):
+        """Default names in an edit: base_<k> with the first k not taken, as a scan from 0 gives (Edit._unique resumes
+        the scan per base: the names an edit takes only grow), also around a name taken explicitly in the edit, and
+        from 0 again for a set that is not the edit's own."""
+        d = need(MEDIUM).restore('reference')
+        e = d.edit()
+        k, _, loads = _signal_net(d, e, min_loads=12)
+        names = ['%s/%s' % _conn(d, p) for p in loads[:12]]
+        with e:
+            got = [e.insert_buffer(k, [names[0]], name='attar_buf_2')[0]]
+            for nm in names[1:]:
+                got.append(e.insert_buffer(k, [nm])[0])
+        self.assertEqual([d.names['cells'][c] for c in got],
+                         ['attar_buf_2'] + ['attar_buf_%d' % i for i in (0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11)])
+        e = d.edit()
+        taken = {'x_0', 'x_1'}
+        self.assertEqual(e._unique('x', taken), 'x_2')
+        taken.discard('x_0')
+        self.assertEqual(e._unique('x', taken), 'x_0')                          # not the edit's own: from 0
+
+    def test_lookups_across_edits(self):
+        """Names of cells added by successive edits (the maps grow with each edit, not rebuilt), with and without DEF
+        escapes; inside an edit its own cells by name, a pin by name, a pin connected twice refused."""
+        d = need(MEDIUM).restore('reference')
+        d.cell_index([d.names['cells'][0]])                                    # (the maps made before the edits)
+        added = []
+        for i in range(3):
+            e = d.edit()
+            k, _, loads = _signal_net(d, e)
+            with e:
+                b, n2 = e.insert_buffer(k, ['%s/%s' % _conn(d, p) for p in loads[:2]], name='nb\\[%d\\]' % i)
+                self.assertEqual(e.cell('nb\\[%d\\]' % i), b)
+                buf = e.default_buffer()
+                a_, y_, _ = netlist._single_input(d, buf)
+                with self.assertRaisesRegex(ValueError, 'connected already'):
+                    e.connect(b, a_, n2)
+            added.append(b)
+        self.assertEqual(d.cell_index(['nb\\[%d\\]' % i for i in range(3)]).tolist(), added)
+        self.assertEqual(d.cell_index(['nb[%d]' % i for i in range(3)]).tolist(), added)     # without the escapes
+        cells = d.names['cells']
+        self.assertEqual(d._cell_ids(), ({nm: i for i, nm in enumerate(cells)},
+                                         {nm.replace('\\', ''): i for i, nm in enumerate(cells)}))
+
+    def test_pin_names_follow_a_move(self):
+        """An edit that only moves a pin keeps the pin and cell counts but renumbers the pins: pin_names() and
+        pin_index() are the edited netlist's (they were cached by those counts)."""
+        d = need(MEDIUM).restore('reference')
+        d.pin_index(d.pin_names([0]))                                           # (both caches filled)
+        e = d.edit()
+        k, _, loads = _signal_net(d, e)
+        other = next(j for j in range(len(d.names['nets'])) if j != k and int(d.n_ptr[j + 1] - d.n_ptr[j]) >= 2)
+        name = '%s/%s' % _conn(d, loads[0])
+        with e:
+            e.move(name, other)
+        cells = [c.replace('\\', '') for c in d.names['cells']]
+        mp = [x for ps in d.names['master_pins'] for x in ps]
+        want = [cells[c] if m < 0 else '%s/%s' % (cells[c], mp[m]) for c, m in zip(d.raw['p_cell'].tolist(),
+                                                                                    d.raw['p_mpin'].tolist())]
+        self.assertEqual(d.pin_names(), want)
+        p = int(d.pin_index([name])[0])
+        self.assertEqual(int(d.p_net[p]), other)
 
     def test_a_moved_port_is_on_its_new_net_in_the_def(self):
         # a DEF reader connects a port by its PINS statement: export rewrites '+ NET' when an edit moved the port
@@ -244,7 +306,7 @@ class DebufferTest(unittest.TestCase):
         self.assertEqual(int(d.movable.sum()), n0 - n['buffers'] - n['inverters'])
         rm = torch.as_tensor((d.raw['c_flags'] & REMOVED) != 0, device=d.device)
         self.assertFalse(bool(d.placed[rm].any()))
-        naive.place(d, gp_args={'max_iters': 300})                  # engines skip the tombstones
+        algo.place(d, gp_args={'max_iters': 300})                  # engines skip the tombstones
         self.assertTrue(attar.Evaluator(d).legality()['legal'])
         with self.assertRaises(ValueError):
             with d.edit() as e:
