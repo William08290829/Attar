@@ -5,8 +5,8 @@
 <text x="796" y="66" font-size="19" fill="#b44a1c" font-weight="bold" text-anchor="start" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Fast loop</text>
 <text x="918.02" y="66" font-size="17" fill="#b44a1c" font-weight="normal" text-anchor="start" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Seconds, on the GPU</text>
 <rect x="28" y="494" width="712" height="348" rx="22" fill="#f1e9dd"/>
-<text x="54" y="532" font-size="19" fill="#a8946f" font-weight="bold" text-anchor="start" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Your flow</text>
-<text x="176.02" y="532" font-size="17" fill="#a8946f" font-weight="normal" text-anchor="start" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Any P&amp;R tool that reads DEF</text>
+<text x="154" y="532" font-size="19" fill="#a8946f" font-weight="bold" text-anchor="start" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Your flow</text>
+<text x="276.02" y="532" font-size="17" fill="#a8946f" font-weight="normal" text-anchor="start" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Any P&amp;R tool that reads DEF</text>
 <text x="54" y="66" font-size="19" fill="#6b5d52" font-weight="bold" text-anchor="start" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Any source</text>
 <rect x="42" y="96" width="286" height="96" rx="14" fill="#000" opacity="0.045"/>
 <rect x="40" y="92" width="286" height="96" rx="14" fill="#fffdf9" stroke="#a8946f" stroke-width="1.6"/>
@@ -40,33 +40,32 @@
 <text x="1015" y="217" font-size="17.5" fill="#fde7d6" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Facts → what it can do</text>
 <path d="M 700 198 L 806 198" fill="none" stroke="#6b5d52" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah_ink)"/>
 <rect x="711.8" y="183" width="64.4" height="30" rx="15" fill="#6b5d52"/><text x="744" y="203.76" font-size="16" fill="#fffaf4" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Load</text>
-<rect x="794" y="364" width="222" height="206" rx="14" fill="#000" opacity="0.045"/>
-<rect x="792" y="360" width="222" height="206" rx="14" fill="#fffdf9" stroke="#d9622b" stroke-width="1.6"/>
-<text x="903" y="413.2" font-size="22" fill="#2b211c" font-weight="bold" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">attar.algo</text>
-<text x="903" y="445.2" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">make_die</text>
-<text x="903" y="467.2" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">place_io</text>
-<text x="903" y="489.2" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">place_macros</text>
-<text x="903" y="511.2" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">global_place</text>
-<text x="903" y="533.2" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">legalize</text>
-<rect x="1032" y="364" width="210" height="206" rx="14" fill="#000" opacity="0.045"/>
-<rect x="1030" y="360" width="210" height="206" rx="14" fill="#fffdf9" stroke="#d9622b" stroke-width="1.6"/>
-<text x="1135" y="413.9" font-size="24" fill="#2b211c" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Evaluator</text>
-<text x="1135" y="445.9" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">HPWL</text>
-<text x="1135" y="467.9" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Steiner</text>
-<text x="1135" y="489.9" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">RUDY</text>
-<text x="1135" y="511.9" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Overflow</text>
-<text x="1135" y="533.9" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Legality</text>
-<rect x="792" y="620" width="222" height="104" rx="14" fill="#fffdf9" stroke="#d9622b" stroke-width="1.6" stroke-dasharray="7 6"/>
-<text x="903" y="656.35" font-size="21" fill="#2b211c" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Your algorithm</text>
-<text x="903" y="688.35" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">A function of</text>
-<text x="903" y="710.35" font-size="16" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">the tensors</text>
-<path d="M 903 620 L 903 566" stroke="#d9622b" stroke-width="2" stroke-dasharray="6 5"/>
-<path d="M 850 244 L 850 354" fill="none" stroke="#d9622b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah_terra)"/>
-<rect x="817.8" y="285" width="64.4" height="30" rx="15" fill="#d9622b"/><text x="850" y="305.76" font-size="16" fill="#fffaf4" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Move</text>
-<path d="M 966 360 L 966 250" fill="none" stroke="#d9622b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah_terra)"/>
-<rect x="909.8" y="285" width="112.4" height="30" rx="15" fill="#d9622b"/><text x="966" y="305.76" font-size="16" fill="#fffaf4" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">New facts</text>
-<path d="M 1135 244 L 1135 354" fill="none" stroke="#d9622b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah_terra)"/>
-<rect x="1088.4" y="285" width="93.2" height="30" rx="15" fill="#d9622b"/><text x="1135" y="305.76" font-size="16" fill="#fffaf4" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Measure</text>
+<rect x="794" y="364" width="210" height="206" rx="14" fill="#000" opacity="0.045"/>
+<rect x="792" y="360" width="210" height="206" rx="14" fill="#fffdf9" stroke="#d9622b" stroke-width="1.6"/>
+<text x="897" y="422.7" font-size="22" fill="#2b211c" font-weight="bold" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">attar.algo</text>
+<text x="897" y="455.7" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Floorplan</text>
+<text x="897" y="478.7" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Placement</text>
+<text x="897" y="501.7" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Clock tree</text>
+<text x="897" y="524.7" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Global routing</text>
+<rect x="1030" y="364" width="210" height="206" rx="14" fill="#000" opacity="0.045"/>
+<rect x="1028" y="360" width="210" height="206" rx="14" fill="#fffdf9" stroke="#d9622b" stroke-width="1.6"/>
+<text x="1133" y="422.7" font-size="22" fill="#2b211c" font-weight="bold" text-anchor="middle" font-family="'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace">attar.eval</text>
+<text x="1133" y="455.7" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Wirelength</text>
+<text x="1133" y="478.7" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Legality</text>
+<text x="1133" y="501.7" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Congestion</text>
+<text x="1133" y="524.7" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Timing, power</text>
+<rect x="792" y="664" width="210" height="130" rx="14" fill="#fffdf9" stroke="#d9622b" stroke-width="1.6" stroke-dasharray="7 6"/>
+<text x="897" y="712.35" font-size="21" fill="#2b211c" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Your algorithm</text>
+<text x="897" y="745.35" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">A function of</text>
+<text x="897" y="768.35" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">the tensors</text>
+<path d="M 897 664 L 897 566" stroke="#d9622b" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="909" y="621" font-size="17" fill="#b44a1c" font-weight="bold" text-anchor="start" font-family="'Segoe UI', Helvetica, Arial, sans-serif">or</text>
+<path d="M 897 360 L 897 250" fill="none" stroke="#d9622b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah_terra)"/>
+<rect x="855.2" y="289" width="83.6" height="30" rx="15" fill="#d9622b"/><text x="897" y="309.76" font-size="16" fill="#fffaf4" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Change</text>
+<path d="M 1133 244 L 1133 354" fill="none" stroke="#d9622b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah_terra)"/>
+<rect x="1086.4" y="285" width="93.2" height="30" rx="15" fill="#d9622b"/><text x="1133" y="305.76" font-size="16" fill="#fffaf4" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Measure</text>
+<path d="M 1133 566 L 1133 729 L 1008 729" fill="none" stroke="#d9622b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah_terra)"/>
+<rect x="1086.4" y="635" width="93.2" height="30" rx="15" fill="#d9622b"/><text x="1133" y="655.76" font-size="16" fill="#fffaf4" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Results</text>
 <path d="M 810 232 L 748 232 L 748 452 L 130 452 L 130 600" fill="none" stroke="#6b5d52" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah_ink)"/>
 <rect x="398.2" y="437" width="83.6" height="30" rx="15" fill="#6b5d52"/><text x="440" y="457.76" font-size="16" fill="#fffaf4" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Export</text>
 <rect x="46" y="610" width="172" height="136" rx="14" fill="#000" opacity="0.045"/>
@@ -77,7 +76,7 @@
 <rect x="284" y="580" width="438" height="196" rx="14" fill="#000" opacity="0.045"/>
 <rect x="282" y="576" width="438" height="196" rx="14" fill="#fffdf9" stroke="#a8946f" stroke-width="1.6"/>
 <text x="501" y="658.05" font-size="23" fill="#2b211c" font-weight="bold" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">OpenROAD, Innovus, ICC2, ...</text>
-<text x="501" y="691.05" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">PDN, CTS, routing</text>
+<text x="501" y="691.05" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">PDN, detailed routing</text>
 <text x="501" y="714.05" font-size="17" fill="#6b5d52" font-weight="normal" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif">Sign-off</text>
 <path d="M 216 674 L 276 674" fill="none" stroke="#6b5d52" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah_ink)"/>
 </svg>

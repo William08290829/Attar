@@ -73,8 +73,8 @@ def flow():
     s.append(text(796, 66, 'Fast loop', 19, C['terra_d'], 'bold', 'start'))
     s.append(text(796 + 9 * 19 * 0.62 + 16, 66, 'Seconds, on the GPU', 17, C['terra_d'], anchor='start'))
     s.append('<rect x="28" y="494" width="712" height="348" rx="22" fill="%s"/>' % C['slow'])
-    s.append(text(54, 532, 'Your flow', 19, C['sand_d'], 'bold', 'start'))
-    s.append(text(54 + 9 * 19 * 0.62 + 16, 532, 'Any P&R tool that reads DEF', 17, C['sand_d'], anchor='start'))
+    s.append(text(154, 532, 'Your flow', 19, C['sand_d'], 'bold', 'start'))
+    s.append(text(154 + 9 * 19 * 0.62 + 16, 532, 'Any P&R tool that reads DEF', 17, C['sand_d'], anchor='start'))
     # sources -> IR
     s.append(text(54, 66, 'Any source', 19, C['ink2'], 'bold', 'start'))
     src = [('LEF / DEF', 'ORFS, ISPD 15/18/19/24, ICCAD 25'), ('Bookshelf', 'ISPD 05, IBM-HB+, GSRC'),
@@ -87,24 +87,25 @@ def flow():
     s.append(box(490, 170, 210, 172, 'Attar IR', ['Safetensors', '+ manifest', 'Facts +', 'provenance'], fill=C['sand'],
                  stroke=C['sand_d']))
     s.append(arrow([(350, 256), (486, 256)], label='Distill', at=(414, 256)))
-    # Design (the hub), engines, evaluator, your algorithm
+    # Design (the hub); left: what changes it (attar.algo, your algorithm); right: what measures it (attar.eval)
     s.append(box(810, 104, 410, 140, 'Design', ['GPU tensors: cells, pins, nets, rows', 'Facts → what it can do'],
                  fill=C['terra'], stroke=C['terra_d'], tcol=C['white'], lcol='#fde7d6', tsize=30, lsize=17.5))
     s.append(arrow([(700, 198), (806, 198)], label='Load', at=(744, 198)))
-    s.append(box(792, 360, 222, 206, 'attar.algo', ['make_die', 'place_io', 'place_macros', 'global_place', 'legalize'],
-                 mono_title=True, mono_lines=True, stroke=C['terra'], tsize=22, lsize=16))
-    s.append(box(1030, 360, 210, 206, 'Evaluator', ['HPWL', 'Steiner', 'RUDY', 'Overflow', 'Legality'],
-                 stroke=C['terra'], lsize=16))
-    s.append(box(792, 620, 222, 104, 'Your algorithm', ['A function of', 'the tensors'], dash='7 6', stroke=C['terra'],
-                 tsize=21, lsize=16, shadow=False))
-    s.append('<path d="M 903 620 L 903 566" stroke="%s" stroke-width="2" stroke-dasharray="6 5"/>' % C['terra'])
-    s.append(arrow([(850, 244), (850, 354)], 'terra', label='Move', at=(850, 300)))
-    s.append(arrow([(966, 360), (966, 250)], 'terra', label='New facts', at=(966, 300)))
-    s.append(arrow([(1135, 244), (1135, 354)], 'terra', label='Measure', at=(1135, 300)))
+    s.append(box(792, 360, 210, 206, 'attar.algo', ['Floorplan', 'Placement', 'Clock tree', 'Global routing'],
+                 mono_title=True, stroke=C['terra'], tsize=22, lsize=17))
+    s.append(box(1028, 360, 210, 206, 'attar.eval', ['Wirelength', 'Legality', 'Congestion', 'Timing, power'],
+                 mono_title=True, stroke=C['terra'], tsize=22, lsize=17))
+    s.append(box(792, 664, 210, 130, 'Your algorithm', ['A function of', 'the tensors'], dash='7 6', stroke=C['terra'],
+                 tsize=21, lsize=17, shadow=False))
+    s.append('<path d="M 897 664 L 897 566" stroke="%s" stroke-width="2" stroke-dasharray="6 5"/>' % C['terra'])
+    s.append(text(897 + 12, 621, 'or', 17, C['terra_d'], 'bold', 'start'))
+    s.append(arrow([(897, 360), (897, 250)], 'terra', label='Change', at=(897, 304)))
+    s.append(arrow([(1133, 244), (1133, 354)], 'terra', label='Measure', at=(1133, 300)))
+    s.append(arrow([(1133, 566), (1133, 729), (1008, 729)], 'terra', label='Results', at=(1133, 650)))
     # export -> DEF -> the user's flow
     s.append(arrow([(810, 232), (748, 232), (748, 452), (130, 452), (130, 600)], label='Export', at=(440, 452)))
     s.append(box(44, 606, 172, 136, 'DEF', ['Placement', 'Floorplan']))
-    s.append(box(282, 576, 438, 196, 'OpenROAD, Innovus, ICC2, ...', ['PDN, CTS, routing', 'Sign-off'],
+    s.append(box(282, 576, 438, 196, 'OpenROAD, Innovus, ICC2, ...', ['PDN, detailed routing', 'Sign-off'],
                  stroke=C['sand_d'], tsize=23))
     s.append(arrow([(216, 674), (276, 674)]))
     s.append('</svg>')
@@ -126,7 +127,8 @@ def roadmap():
                             ('Detailed placement', 'done'), ('Edge spacing, row types', 'next')]),
              ('Clock tree', [('Clock tree synthesis', 'done'), ('Delay-balanced trees', 'next')]),
              ('Routing', [('Global router', 'done'), ('Incremental rerouting', 'done'),
-                          ('Maze stage', 'done')]),
+                          ('Maze stage', 'done'), ('Hotspot repair', 'done'),
+                          ('Timing-driven routing', 'done')]),
              ('Netlist edits', [('Gate sizing', 'done'), ('Buffering and cloning', 'done'), ('Debuffering', 'done')])]
     ev = [('Wirelength', [('HPWL', 'done'), ('Steiner wirelength', 'done')]),
           ('Placement', [('Legality', 'done'), ('Unchecked rules flagged', 'done'), ('Displacement', 'done'),
@@ -194,7 +196,7 @@ def roadmap():
     # engines and evaluators: one row per feature with its status
     for x, w, col, (title, sub, mono), groups in (
             (xs[1], widths[1], C['terra'], ('Engines', 'attar.algo, d.edit()', True), engines),
-            (xs[2], widths[2], C['amber'], ('Evaluation', 'What Attar measures', False), ev)):
+            (xs[2], widths[2], C['amber'], ('Evaluation', 'attar.eval', True), ev)):
         card(x, w, title, sub, mono)
         y = TOP + HEAD
         for gname, kids in groups:

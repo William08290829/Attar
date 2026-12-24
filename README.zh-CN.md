@@ -64,14 +64,22 @@ cva6 的 WNS 由 -195 ps 改善至 -75 ps，仅需 2.2 秒。</sub>
 
 ## 内容总览
 
-<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/roadmap.svg" alt="三张卡片的路线图。数据：zoo 内 262 个设计：布局用的竞赛基准 ISPD 2005（8）、ISPD 2015（20）、ISPD 2018（10）、ISPD 2019（10）、ISPD 2024（5）、ICCAD 2015（8）、ICCAD 2025（13）、GSRC placement（4）；floorplan 用的 MCNC（10）、GSRC blocks（12）、IBM-HB+（28）；ASAP7（布局 15、floorplan 5）、Nangate45（8 与 8）、NS3K（布局 98）。引擎（已完成）：芯片尺寸、区块紧密排列（packing）、宏单元布局、IO 布局、全局布局、合法化、PDN 感知优化、详细布局、时钟树综合、全局布线（含 maze 阶段）、增量重新布线、门尺寸调整、缓冲器插入与复制、移除缓冲器；尚未：合法化时考虑 LEF 的 edge spacing 与 row type、延迟平衡时钟树。评估（已完成）：HPWL、Steiner 线长、合法性（标出未检查的规则）、位移、密度溢出、RUDY、全局布线溢出、pin access、setup/hold 时序、GR 寄生、增量重新计算时序、传播时钟与 CRPR、slew／电容／fanout 限制、功耗。留给你的 P&R 工具：PDN 综合、详细布线、布线 DRC、sign-off" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/roadmap.svg" alt="三张卡片的路线图。数据：zoo 内 262 个设计：布局用的竞赛基准 ISPD 2005（8）、ISPD 2015（20）、ISPD 2018（10）、ISPD 2019（10）、ISPD 2024（5）、ICCAD 2015（8）、ICCAD 2025（13）、GSRC placement（4）；floorplan 用的 MCNC（10）、GSRC blocks（12）、IBM-HB+（28）；ASAP7（布局 15、floorplan 5）、Nangate45（8 与 8）、NS3K（布局 98）。引擎（已完成）：芯片尺寸、区块紧密排列（packing）、宏单元布局、IO 布局、全局布局、合法化、PDN 感知优化、详细布局、时钟树综合、全局布线（含 maze 阶段）、增量重新布线、热点修复、时序驱动布线、门尺寸调整、缓冲器插入与复制、移除缓冲器；尚未：合法化时考虑 LEF 的 edge spacing 与 row type、延迟平衡时钟树。评估（已完成）：HPWL、Steiner 线长、合法性（标出未检查的规则）、位移、密度溢出、RUDY、全局布线溢出、pin access、setup/hold 时序、GR 寄生、增量重新计算时序、传播时钟与 CRPR、slew／电容／fanout 限制、功耗。留给你的 P&R 工具：PDN 综合、详细布线、布线 DRC、sign-off" width="100%"></p>
 
 所有引擎与评估器，以及它们对比 OpenROAD 与 OpenSTA 的精确度：
 [docs/features.md](https://github.com/RayChang987/Attar/blob/main/docs/features.md)（英文）。
 
 ## 运行方式
 
-<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/flow.svg" alt="来源（LEF/DEF、Bookshelf、YAL、GSRC blocks）被浓缩成 Attar IR 并以 Design 载入 GPU；attar.algo 移动它并补上信息，Evaluator 负责度量；export 输出 DEF 给你自己的流程（OpenROAD、Innovus、ICC2 等）" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/RayChang987/Attar/main/docs/images/flow.svg" alt="来源（LEF/DEF、Bookshelf、YAL、GSRC blocks）被浓缩成 Attar IR 并以 Design 载入 GPU；attar.algo 或你自己的算法改变它，attar.eval 负责度量，结果再回到你的算法；export 输出 DEF 给你自己的流程（OpenROAD、Innovus、ICC2 等）" width="100%"></p>
+
+Attar 分成三个部分：
+
+- **`Design`** 保存状态：netlist、位置与 floorplan，全部是 tensor。
+- **`attar.algo`** 改变设计：floorplan、布局、时钟树与全局布线引擎，每个都可以换成你自己的。
+- **`attar.eval`** 度量设计：线长、合法性、拥塞、时序与功耗。对应 OpenROAD 与 OpenSTA 的检查都移植自它们的源代码，不靠拟合。
+
+多数情况不必另外 import：`d.place()`、`d.timing()` 与 `attar.Evaluator(d)` 就会用到它们。为 1.1 写的程序（`attar.naive`、`attar.timing` 等）在 1.3 之前仍可运行，但会出现警告：[从 1.1 升级](https://github.com/RayChang987/Attar/blob/main/docs/api.md#upgrading-from-11)。
 
 Attar 如同量产流程，在电源网格（power grid）处将物理设计一分为二：
 

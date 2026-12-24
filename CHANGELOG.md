@@ -14,6 +14,8 @@ The package is split in two; results are unchanged.
 - `algo.global_route` on a design without the routing facts raises `MissingFacts` (it was an `IndexError`), as
   `d.global_route` does; also on an unplaced design when `pos` is not given (it routed the positions as loaded).
 - The Colab notebooks still install 1.1.1 from PyPI and use its import paths.
+- docs: a table of the old and new paths ([upgrading from 1.1](docs/api.md#upgrading-from-11)); the README's flow figure
+  shows `attar.algo` and `attar.eval`, and its roadmap lists hotspot repair and timing-driven routing.
 
 ## 1.1.10
 

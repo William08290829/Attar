@@ -258,6 +258,30 @@ Each engine checks its facts first and writes its answer back into the design (`
 | `attar.gpu.GPUOutOfMemory` | CUDA ran out of memory in `d.place`, `d.timing`, `d.global_route`, `d.drv`, `d.power`, `algo.global_place`, `algo.legalize` or `algo.detailed_place`; the message says where, how much was free, and the ways out (a `torch.cuda.OutOfMemoryError`) |
 | `KeyError`, `FileNotFoundError` | an unknown fact, capability, metric, snapshot or design; the message lists the closest names |
 
+## Upgrading from 1.1
+
+1.2 moved the modules; `Design` and its methods, `attar.load`, `attar.Evaluator` and the zoo stay where they were. The old
+paths give the same modules with a `DeprecationWarning`, and are removed in 1.3.
+
+| 1.1 | 1.2 |
+| --- | --- |
+| `attar.naive` | `attar.algo` |
+| `attar.timing` | `attar.eval.timing` |
+| `attar.route` | `attar.eval.route` |
+| `attar.rules` | `attar.eval.rules` |
+| `attar.evaluator` | `attar.eval.evaluator` (`attar.Evaluator` still works) |
+| `attar.metrics` | `attar.eval.metrics` |
+
+Submodules move with their package: `attar.timing.sta` is `attar.eval.timing.sta`. To find what is left in your code, turn
+the warnings into errors: `python -W error::DeprecationWarning your_script.py` (other packages' deprecations stop it too).
+
+Two things to check besides the imports:
+
+- `algo.global_route` raises `MissingFacts` on a design without the routing facts, or without a placement when `pos` is
+  not given.
+- Messages name the new paths. Recorded names did not change: provenance (`naive:...`), the `naive_gp` snapshot and
+  `GlobalRoutes.source`.
+
 ## Where the code is
 
 | module | what |
