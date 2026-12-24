@@ -10,7 +10,7 @@ DBU x 3800 DBU per gcell = 5; unit via cost 4: 0.8; unit short costs 5: 1.0).
 """
 import torch
 
-from .cugr import _Grid3D
+from ..cugr import _Grid3D
 
 ISPD24_VIA = 4.0 / (0.00131579 * 3800)          # 0.8 gcells of wire
 ISPD24_SHORT = 5.0 / (0.00131579 * 3800)        # 1.0

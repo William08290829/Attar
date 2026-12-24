@@ -19,7 +19,7 @@ picked are the net's new tree (a tree: alternatives of a slot exclude each other
 """
 import torch
 
-from .cugr import _TRITON_DP, INF, _candidates, _geometry
+from ..cugr import _TRITON_DP, INF, _candidates, _geometry
 
 
 def _jump(up):
@@ -37,7 +37,7 @@ def _change_points(G, X, Y, r):
     p1 = torch.zeros_like(r['l1']); p2 = torch.zeros_like(p1)
     c = torch.nonzero(r['picked'] & (r['parent'] >= 0) & ((r['f1'] != r['l1']) | (r['f2'] != r['l2']))).flatten()
     if len(c):
-        from .instantgr_flt import change_points
+        from .flt import change_points
         p = r['parent'][c]
         p1[c], p2[c] = change_points(G, X[p], Y[p], X[c], Y[c], r['typ'][c], r['mid'][c], r['l1'][c], r['f1'][c],
                                      r['l2'][c], r['f2'][c])
@@ -252,16 +252,16 @@ class Dag:
     def run(self, G, chunk=1 << 24, triton=None, fp32=True, flt=False):
         """The DP and its traceback. Returns per DAG node: picked (bool), its parent in the picked tree (-1 at roots),
         layer, span (slo, shi), the link to its parent: candidate type, middle, layers l1, l2; and cost (the least
-        below it, at its layer). triton: the Triton kernels (attar.algo.instantgr_triton; default: on CUDA), whose
+        below it, at its layer). triton: the Triton kernels (attar.algo.instantgr.kernels; default: on CUDA), whose
         sums and minima are single precision when fp32; else this torch path (double). flt: InstantGR 2.0's flexible
-        layer transition (attar.algo.instantgr_flt): each of a link's two legs may change its layer once, from l1 to
+        layer transition (attar.algo.instantgr.flt): each of a link's two legs may change its layer once, from l1 to
         f1 (the first leg, l1 at the parent) and from l2 to f2 (the second), at p1 / p2 (also returned; f1 == l1,
         f2 == l2 where a leg keeps its layer)."""
         if triton is None:
             triton = self.dev.type == 'cuda' and _TRITON_DP
         if triton:
-            from . import instantgr_triton
-            return instantgr_triton.run(self, G, fp32, flt)
+            from . import kernels
+            return kernels.run(self, G, fp32, flt)
         dev, L, N = self.dev, self.L, self.N
         X, Y, FL, FH = self.X, self.Y, self.FL, self.FH
         S_n = len(self.slot_par)
@@ -282,7 +282,7 @@ class Dag:
         a1 = torch.zeros(E_n, K, L, dtype=torch.uint8, device=dev); a2 = torch.zeros_like(a1)
         fa1 = torch.zeros_like(a1); fa2 = torch.zeros_like(a1)     # (flt: the far layer of each leg per near layer)
         if flt:
-            from .instantgr_flt import edge_costs
+            from .flt import edge_costs
         Vn = G.vias(X, Y)
         ar = torch.arange(L, device=dev)
         le = ar[:, None] <= ar[None, :]

@@ -76,7 +76,7 @@ def best_points(G, hz, line, a, b, ls, la):
 def change_points(G, px, py, cx, cy, typ, mid, l1, f1, l2, f2):
     """Per link (parent (px, py), child (cx, cy), candidate type and middle as cugr's) and its picked layers, the
     change points of its two legs (p1, p2; unused where f1 == l1 / f2 == l2)."""
-    from .cugr import _geometry
+    from ..cugr import _geometry
     legs, _ = _geometry(px, py, cx, cy, typ, mid)
     p1, p2 = legs[0][2].clone(), legs[1][2].clone()
     for k, (lg, ls, la, out) in enumerate(((legs[0], l1, f1, p1), (legs[1], l2, f2, p2))):
@@ -107,7 +107,7 @@ def pieces(px, py, typ, mid, l1, f1, l2, f2, l3, p1, p2):
 
 def commit(G, px, py, cx, cy, typ, mid, l1, f1, l2, f2, l3, p1, p2, sign=1):
     """The demand of picked links with layer changes (cugr's commit, on their pieces)."""
-    from .cugr import _commit
+    from ..cugr import _commit
     from types import SimpleNamespace
     c1, c2, q1, q2, a, b, c = pieces(px, py, typ, mid, l1, f1, l2, f2, l3, p1, p2)
     i1, i2 = torch.nonzero(c1).flatten(), torch.nonzero(c2).flatten()

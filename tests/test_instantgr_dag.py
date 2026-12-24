@@ -11,8 +11,8 @@ import torch
 
 from common import need
 from attar.algo import cugr as C
-from attar.algo import instantgr_flt as FLT
-from attar.algo.instantgr_dag import Dag
+from attar.algo.instantgr import flt as FLT
+from attar.algo.instantgr.dag import Dag
 
 GCD = 'after_fp/orfs_asap7/gcd'
 DEV = torch.device('cpu')
@@ -54,7 +54,7 @@ def _objective(G, x, y, parent, slo, shi, typ, mid, l1, l2, l3):
 
 def _expanded_objective(G, D, r):
     """The objective of the tree picked by a DAG DP (r: Dag.run's result) with its layer changes as nodes
-    (instantgr_flt.pieces)."""
+    (flt.pieces)."""
     pk = torch.nonzero(r['picked']).flatten()
     n = len(pk)
     idx = torch.full((D.N,), -1, dtype=torch.long); idx[pk] = torch.arange(n)
@@ -302,7 +302,7 @@ def _on(G, dev):
 def _commit_picked(G, D, r):
     """The picked links' demand, the links with layer changes by their pieces."""
     from attar.algo.cugr_triton import commit
-    from attar.algo.instantgr_triton import _Paths
+    from attar.algo.instantgr.kernels import _Paths
     pk = torch.nonzero(r['picked']).flatten()
     chg = (r['parent'][pk] >= 0) & ((r['f1'][pk] != r['l1'][pk]) | (r['f2'][pk] != r['l2'][pk]))
     commit(G, {'parent_t': r['parent'], 'x_t': D.X, 'y_t': D.Y},
@@ -349,7 +349,7 @@ class DagTritonTest(unittest.TestCase):
     def test_batches(self):
         """DagRun over a forest in batches (a tree each, its demand committed after it): per batch the cost of its
         tree's own DAG routed after the trees before it, and the same demand in the end."""
-        from attar.algo.instantgr_triton import DagRun
+        from attar.algo.instantgr.kernels import DagRun
         cuda = torch.device('cuda')
         rng = np.random.default_rng(5)
         for it in range(16):
@@ -376,7 +376,7 @@ class BatchesTest(unittest.TestCase):
     def test_first_fit(self):
         """instantgr._batches (commit-check rounds): first fit in rank order (each net into the first batch with no
         net of a common key), with and without a cap on the number of batches."""
-        from attar.algo.instantgr import _batches
+        from attar.algo.instantgr.flow import _batches
 
         def first_fit(fn, fk, rank, mb):
             n = len(rank)
@@ -407,7 +407,7 @@ class BatchesTest(unittest.TestCase):
     def test_footprint(self):
         """instantgr._footprint: the segments of an edge's L-shapes by direction (a straight edge: its own; a bent
         one: its box's four sides), a horizontal and a vertical segment never sharing a key."""
-        from attar.algo.instantgr import _footprint
+        from attar.algo.instantgr.flow import _footprint
         nx, ny = 10, 8
         t = lambda *v: torch.tensor(v)  # noqa: E731
         # (child x, y, parent x, y): horizontal 2..5 on row 3; vertical 4, 1..2; bent (1, 1)-(3, 2)
@@ -425,7 +425,7 @@ class SplitTest(unittest.TestCase):
         """instantgr._split: nets of at most k pins as they are; the others' trees cut at pin gcells (each cut pin
         the root of one piece and a leaf of another), every edge in one piece, every piece a tree, a piece of more
         than k pins only below a pin (k pins or more under it, none cut)."""
-        from attar.algo.instantgr import _split
+        from attar.algo.instantgr.flow import _split
         rng = np.random.default_rng(8)
         for it in range(40):
             E, k = int(rng.integers(1, 6)), int(rng.integers(2, 6))
@@ -470,7 +470,7 @@ class ISPD24CostTest(unittest.TestCase):
         """InstantGR's costs: a wire's per edge (wl + the overflow cost one more wire adds) and a via's (via_cost +
         half a wire's on the lower layer's two edges), against the formulas."""
         import math
-        from attar.algo import instantgr_cost as IC
+        from attar.algo.instantgr import cost as IC
         rng = np.random.default_rng(3)
         nx, ny, L = 7, 6, 4
         horiz = [l % 2 == 1 for l in range(L)]

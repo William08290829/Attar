@@ -1,21 +1,21 @@
-"""The DAG layer DP of attar.algo.instantgr (instantgr_dag.Dag.run) as Triton kernels: one launch per height of the
+"""The DAG layer DP of attar.algo.instantgr (dag.Dag.run) as Triton kernels: one launch per height of the
 DAG, one program per node: per slot of the node its least alternative per layer and their range minima (summed),
 the node's via stack span DP, then the L-shaped links of the edges up from it (it the child); one launch per height
-for the traceback, one program per slot. The same recurrences and costs as the torch path in instantgr_dag.py
+for the traceback, one program per slot. The same recurrences and costs as the torch path in dag.py
 (the reference and the CPU path); its leg and candidate helpers are attar.algo.cugr_triton's. FLT (InstantGR 2.0's
-flexible layer transition, attar.algo.instantgr_flt): each leg's cost from one layer to another, changing once at its
+flexible layer transition, attar.algo.instantgr.flt): each leg's cost from one layer to another, changing once at its
 best candidate point, in the edge's program (InstantGR 2.0's edge precompute, fused)."""
 import torch
 import triton
 import triton.language as tl
 
-from .cugr_triton import _cand, _leg
+from ..cugr_triton import _cand, _leg
 
 
 @triton.jit
 def _flt(PH, PV, VC, okh, okv, hz, line, a, b, W, nx, ny, lr, L: tl.constexpr, LP: tl.constexpr, DT: tl.constexpr):
     """Per candidate (rows of hz, line, a, b: (2, 1)) its leg's costs (2, LP, LP) from layer ls (at a) to la (at b),
-    one change at most at a candidate point (instantgr_flt.edge_costs); W (2, LP): the leg on one layer."""
+    one change at most at a candidate point (flt.edge_costs); W (2, LP): the leg on one layer."""
     INF = float('inf')
     k = tl.abs(b - a)
     d = tl.maximum(k // 20, 1)
@@ -180,11 +180,11 @@ def _csr(key, n):
 
 
 class DagRun:
-    """The DP of a DAG (D: an instantgr_dag.Dag) on the GPU, batch by batch: batch (per DAG node its batch, 0..nb-1;
+    """The DP of a DAG (D: a dag.Dag) on the GPU, batch by batch: batch (per DAG node its batch, 0..nb-1;
     default: one) splits it into nets routed one batch after another (route(b, G): DP, traceback and, with commit,
     the picked paths' demand into G), all on the device without a host sync (the batches' level lists made once).
     fp32: the DP's sums and minima in single precision (the edge cost prefixes stay double), else double as the
-    torch path (instantgr_dag.Dag.run). flt: InstantGR 2.0's flexible layer transition (as Dag.run's); the picked
+    torch path (dag.Dag.run). flt: InstantGR 2.0's flexible layer transition (as Dag.run's); the picked
     links' change points are then found after each batch's traceback, from the same costs, and its commit puts each
     leg's demand on its two layers."""
 
@@ -270,13 +270,13 @@ class DagRun:
             c = idx[(self.picked[idx] != 0) & (self.par[idx] >= 0)
                     & ((self.f1[idx] != self.l1[idx]) | (self.f2[idx] != self.l2[idx]))]
             if len(c):
-                from .instantgr_flt import change_points
+                from .flt import change_points
                 p = self.par[c]
                 self.p1[c], self.p2[c] = change_points(G, self.X[p], self.Y[p], self.X[c], self.Y[c], self.ctyp[c],
                                                        self.cmid[c], self.l1[c], self.f1[c], self.l2[c], self.f2[c])
                 chg = c
         if commit:
-            from .cugr_triton import commit as _commit
+            from ..cugr_triton import commit as _commit
             if chg is not None:     # (the links with a change by their pieces; the others as they are)
                 keep = torch.ones(self.N, dtype=torch.bool, device=self.dev)
                 keep[chg] = False
@@ -284,7 +284,7 @@ class DagRun:
             _commit(G, {'parent_t': self.par, 'x_t': self.X, 'y_t': self.Y},
                     _Paths(self.ctyp, self.cmid, self.l1, self.l2, self.lay), idx, 1)
             if chg is not None:
-                from .instantgr_flt import commit as flt_commit
+                from .flt import commit as flt_commit
                 c, p = chg, self.par[chg]
                 flt_commit(G, self.X[p], self.Y[p], self.X[c], self.Y[c], self.ctyp[c], self.cmid[c], self.l1[c],
                            self.f1[c], self.l2[c], self.f2[c], self.lay[c], self.p1[c], self.p2[c])
@@ -309,7 +309,7 @@ class _Paths:
 
 
 def run(D, G, fp32=True, flt=False):
-    """Dag.run on the GPU (D: an instantgr_dag.Dag; one batch)."""
+    """Dag.run on the GPU (D: a dag.Dag; one batch)."""
     R = DagRun(D, fp32=fp32, flt=flt)
     R.route(0, G)
     return R.result()

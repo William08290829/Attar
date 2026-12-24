@@ -105,7 +105,7 @@ Numbers can be given instead (`via_cost=1.5, short_cost=5.0`, or `'default'` for
 sets the trade-off between vias and overflow: a large weight prices wires on nearly full edges, which avoids overflow
 but also makes the layer DP change layers more often, so easy designs get more vias.
 
-**`cost='ispd24'`.** InstantGR's own cost (the ISPD 2024 contest's, `attar.algo.instantgr_cost`): a gcell edge with
+**`cost='ispd24'`.** InstantGR's own cost (the ISPD 2024 contest's, `attar.algo.instantgr.cost`): a gcell edge with
 capacity `c` and demand `d` has overflow cost `short_l * f(c, d)`, `f = exp(0.5 (d - c))` (or `exp(1.5 d)` when `c`
 is about 0); a wire costs `wl` plus the overflow cost one more wire adds; a via costs `via_cost` plus the overflow
 cost half a wire adds on each of its layer's two edges at the gcell. The default weights are the ISPD 2024
@@ -148,13 +148,15 @@ As `d.global_route()`'s (`wirelength_um`, `vias`, `nets_routed`, `overflow_2d`, 
 
 ## Implementation
 
+The engine is the package `attar.algo.instantgr` (`attar/algo/instantgr/`); its `__init__.py` exports `global_route`.
+
 | module | what |
 | --- | --- |
-| `attar/algo/instantgr.py` | the flow: subnets, batches, the two stages, the tree and solution buffers, the routes and stats |
-| `attar/algo/instantgr_dag.py` | the routing DAG with trunk detours, and its layer DP in torch (the reference, and the CPU path) |
-| `attar/algo/instantgr_triton.py` | the DAG's layer DP as Triton kernels: one launch per DAG height, one per height for the traceback |
-| `attar/algo/instantgr_flt.py` | flexible layer transitions: a leg's costs between layers, the change points, a change as a tree node |
-| `attar/algo/instantgr_cost.py` | the ISPD 2024 cost (`cost='ispd24'`) |
+| `attar/algo/instantgr/flow.py` | `global_route`, the flow: subnets, batches, the two stages, the tree and solution buffers, the routes and stats |
+| `attar/algo/instantgr/dag.py` | the routing DAG with trunk detours, and its layer DP in torch (the reference, and the CPU path) |
+| `attar/algo/instantgr/kernels.py` | the DAG's layer DP as Triton kernels: one launch per DAG height, one per height for the traceback |
+| `attar/algo/instantgr/flt.py` | flexible layer transitions: a leg's costs between layers, the change points, a change as a tree node |
+| `attar/algo/instantgr/cost.py` | the ISPD 2024 cost (`cost='ispd24'`) |
 
 The trees, the pattern stage's layer DP and the cost prefix sums are `attar.algo.cugr`'s (`cugr.py`,
 `cugr_triton.py`). On a GPU with Triton, the costs and the DPs run as Triton kernels; elsewhere in torch, with the same

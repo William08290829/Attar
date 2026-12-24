@@ -7,7 +7,7 @@ The same inputs, trees and layer DP as attar.algo.cugr (whose building blocks it
 2.0's weights by default (via 8 x the lowest pitch / the tile, short 500 x the layer's pitch / the lowest's: 100x
 cugr's 5; the best on the ISPD 2015 suite, experiments/instantgr), the two then differing only in their flow, cugr's
 negotiated rip-up and reroute and maze rounds against InstantGR's single passes; or InstantGR's own (cost='ispd24':
-the ISPD 2024 contest's exponential overflow cost, attar.algo.instantgr_cost).
+the ISPD 2024 contest's exponential overflow cost, attar.algo.instantgr.cost).
 
 0. Nets of more than 12 pins split into subnets (InstantGR 2.0's): each net's tree cut at pin gcells into pieces of
    about 12 pins, a cut pin in both pieces (the root of one, a leaf of the other); the pieces are routed as nets of
@@ -19,11 +19,11 @@ the ISPD 2024 contest's exponential overflow cost, attar.algo.instantgr_cost).
    the ones before it.
 2. DAG routing: the congestion view (a gcell edge with a layer of its direction used beyond capacity); the nets with
    a wire over an overflowing edge ripped up together, then routed again in conflict-free batches (by the segments of
-   their routing DAGs) on their routing DAGs with trunk detours (attar.algo.instantgr_dag: InstantGR's regions, ratio
+   their routing DAGs) on their routing DAGs with trunk detours (attar.algo.instantgr.dag: InstantGR's regions, ratio
    and tracks), the DP picking per net its tree; each leg of a link may change its layer once (InstantGR 2.0's
-   flexible layer transition, attar.algo.instantgr_flt; flt=False: off), a change becoming a tree node. On CUDA one
+   flexible layer transition, attar.algo.instantgr.flt; flt=False: off), a change becoming a tree node. On CUDA one
    DAG of all the ripped nets (it depends on their trees and the congestion view only), its DP batch by batch in
-   Triton kernels (attar.algo.instantgr_triton) without a host sync.
+   Triton kernels (attar.algo.instantgr.kernels) without a host sync.
 """
 import time
 from types import SimpleNamespace
@@ -31,10 +31,10 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-from .._d2h import numpy as _d2h
-from ..eval.route.router import GRT_ALPHA, _net_branches, _routes_from_3d, _setup, grt_pin_roles
-from .cugr import _TRITON_DP, _Batch, _commit, _Grid3D, _h2d, _legs, _Solution, _trees
-from .instantgr_dag import Dag
+from ..._d2h import numpy as _d2h
+from ...eval.route.router import GRT_ALPHA, _net_branches, _routes_from_3d, _setup, grt_pin_roles
+from ..cugr import _TRITON_DP, _Batch, _commit, _Grid3D, _h2d, _legs, _Solution, _trees
+from .dag import Dag
 
 
 def _footprint(cx, cy, px, py, cnet, nx, ny):
@@ -168,7 +168,7 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     flt: InstantGR 2.0's flexible layer transition in the DAG routing.
     cost: 'cugr' (cugr's: wl, via_cost, short_cost, slope, via_area as cugr's; 'default': cugr's defaults, 1.5 / 5.0;
     None: CUGR 2.0's, 8 x the lowest pitch / the tile / 500 x the layer's pitch / the lowest's; by default CUGR 2.0's
-    both) or 'ispd24' (InstantGR's: attar.algo.instantgr_cost; via_cost / short_cost
+    both) or 'ispd24' (InstantGR's: attar.algo.instantgr.cost; via_cost / short_cost
     'default' or None: the ISPD 2024 benchmarks' weights, 0.8 / 1.0 gcells of wire; slope and via_area unused).
     alpha: as cugr's.
     detour: the DAG
@@ -185,9 +185,9 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     pitch = np.asarray(g.get('pitch', np.ones(L)), np.float64)
     p2 = float(pitch[lo0]) if pitch[lo0] > 0 else 1.0
     if cost == 'ispd24':
-        from . import instantgr_cost
-        via_cost = instantgr_cost.ISPD24_VIA if via_cost in (None, 'default') else via_cost
-        short_cost = instantgr_cost.ISPD24_SHORT if short_cost in (None, 'default') else short_cost
+        from . import cost as icost
+        via_cost = icost.ISPD24_VIA if via_cost in (None, 'default') else via_cost
+        short_cost = icost.ISPD24_SHORT if short_cost in (None, 'default') else short_cost
     elif cost == 'cugr':
         via_cost = 1.5 if via_cost == 'default' else via_cost
         short_cost = 5.0 if short_cost == 'default' else short_cost
@@ -219,7 +219,7 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
         hpwl[nets] = (np.maximum.reduceat(T['x'], f) - np.minimum.reduceat(T['x'], f)
                       + np.maximum.reduceat(T['y'], f) - np.minimum.reduceat(T['y'], f))
     t_tree = time.time() - t0
-    G = (instantgr_cost.Grid if cost == 'ispd24' else _Grid3D)(g, h3, v3, dev, wl, via_cost, short_cost, slope,
+    G = (icost.Grid if cost == 'ispd24' else _Grid3D)(g, h3, v3, dev, wl, via_cost, short_cost, slope,
                                                                via_area)
     G.pres = 0.0                                    # (no negotiation term)
     sol = _Solution(N, dev)
@@ -332,7 +332,7 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
         """The nets with a wire over an edge used beyond capacity, ascending."""
         idx = torch.nonzero(st['alive']).flatten()
         if dev.type == 'cuda' and _TRITON_DP:
-            from . import cugr_triton
+            from .. import cugr_triton
             bad = torch.zeros(E, dtype=torch.uint8, device=dev)
             bad.scatter_reduce_(0, T['net_t'][idx], cugr_triton.over(G, T, sol, idx).to(torch.uint8), 'amax')
             return torch.nonzero(bad).flatten().cpu().numpy()
@@ -382,7 +382,7 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
             return D.X[ch], D.Y[ch], D.X[pa], D.Y[pa], T['net_t'][gi[D.orig[ch]]]
 
         def picked(D, gi, r):
-            """The picked trees into acc; with flt each layer change a node (instantgr_flt.pieces)."""
+            """The picked trees into acc; with flt each layer change a node (flt.pieces)."""
             pk = torch.nonzero(r['picked']).flatten()
             n = len(pk)
             newid = torch.full((D.N,), -1, dtype=torch.long, device=dev)
@@ -395,7 +395,7 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
                 par = cols[6]
                 c = torch.nonzero((par >= 0) & ((f1 != cols[9]) | (f2 != cols[10]))).flatten()
                 if len(c):
-                    from .instantgr_flt import pieces
+                    from .flt import pieces
                     p = par[c]
                     c1, c2, q1, q2, a, b, cc = pieces(cols[2][p], cols[3][p], cols[12][c], cols[13][c], cols[9][c],
                                                       f1[c], cols[10][c], f2[c], cols[11][c], p1[c], p2[c])
@@ -433,7 +433,7 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
             _commit(G, Tq, S, pk[~chg], 1)
             c = pk[chg]
             if len(c):
-                from .instantgr_flt import commit as flt_commit
+                from .flt import commit as flt_commit
                 p = r['parent'][c]
                 flt_commit(G, D.X[p], D.Y[p], D.X[c], D.Y[c], r['typ'][c], r['mid'][c], r['l1'][c], r['f1'][c],
                            r['l2'][c], r['f2'][c], r['lay'][c], r['p1'][c], r['p2'][c])
@@ -444,8 +444,8 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
         bd = batches(of, dag_edges(Dall, gall))
         stats_dag['batches'] = len(bd)
         if dev.type == 'cuda' and _TRITON_DP:
-            # routed batch by batch on the device (attar.algo.instantgr_triton)
-            from .instantgr_triton import DagRun
+            # routed batch by batch on the device (attar.algo.instantgr.kernels)
+            from .kernels import DagRun
             bn = np.full(E, -1, np.int64)
             for i, sel in enumerate(bd):
                 bn[sel] = i
