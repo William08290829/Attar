@@ -31,7 +31,8 @@ ISPD2015 = ['mgc_pci_bridge32_b', 'mgc_pci_bridge32_a', 'mgc_fft_a', 'mgc_fft_b'
 CACHE = os.path.join(os.path.expanduser('~'), '.cache', 'attar', 'placements')
 KEEP = ['overflow_initial', 'overflow_2d', 'overflow_3d', 'wirelength_um', 'vias', 'nets_routed', 'iterations',
         'seconds', 'seconds_capacity', 'seconds_tree', 'seconds_2d', 'seconds_layers', 'seconds_rrr', 'seconds_maze',
-        'seconds_maze_layers', 'seconds_routes', 'maze_best', 'maze_seconds', 'seconds_detour', 'detour', 'detour_best']
+        'seconds_maze_layers', 'seconds_routes', 'maze_best', 'maze_seconds', 'seconds_detour', 'detour', 'detour_best',
+        'overflow_dag', 'subnets', 'batches_pattern', 'batches_dag', 'dag_regions', 'dag_nets_shifted', 'flt_changes']
 
 
 def placed(name, dev, log, source=None):
@@ -113,7 +114,7 @@ def main():
     for e in engines:                                           # warm-up: kernel compiles out of the timings
         g.global_route(engine=e, verbose=False, **kwe(e))
     del g
-    w, _ = placed('after_fp/ispd2015/mgc_fft_1', a.device, log)   # one with a maze stage (gcd has none)
+    w, _ = placed('after_fp/ispd2015/mgc_fft_1', a.device, log)   # one with rip-up stages (gcd has none)
     for e in engines:
         w.global_route(engine=e, verbose=False, **kwe(e))
     del w

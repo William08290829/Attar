@@ -1,5 +1,7 @@
-"""attar.algo.instantgr: the DAG layer DP against brute force (every tree its DAG holds, each by cugr's tree DP), and a
-full route of a zoo design."""
+"""attar.algo.instantgr: the DAG layer DP against brute force (every tree its DAG holds, each by cugr's tree DP), its
+flexible layer transition (InstantGR 2.0) against brute force on single links, the batches against first fit, the
+split of large nets, and full routes of a zoo design."""
+import itertools
 import json
 import os
 import unittest
@@ -9,6 +11,7 @@ import torch
 
 from common import need
 from attar.algo import cugr as C
+from attar.algo import instantgr_flt as FLT
 from attar.algo.instantgr_dag import Dag
 
 GCD = 'after_fp/orfs_asap7/gcd'
@@ -47,6 +50,36 @@ def _objective(G, x, y, parent, slo, shi, typ, mid, l1, l2, l3):
         V = G.vias(bx, by)
         tot += float((V[torch.arange(len(c)), la] - V[torch.arange(len(c)), lb]).abs().sum())
     return tot
+
+
+def _expanded_objective(G, D, r):
+    """The objective of the tree picked by a DAG DP (r: Dag.run's result) with its layer changes as nodes
+    (instantgr_flt.pieces)."""
+    pk = torch.nonzero(r['picked']).flatten()
+    n = len(pk)
+    idx = torch.full((D.N,), -1, dtype=torch.long); idx[pk] = torch.arange(n)
+    X, Y = D.X[pk].clone(), D.Y[pk].clone()
+    par = torch.where(r['parent'][pk] >= 0, idx[r['parent'][pk].clamp(min=0)], -1)
+    f = {k: r[k][pk].clone() for k in ('slo', 'shi', 'typ', 'mid', 'l1', 'l2', 'lay')}
+    c = torch.nonzero(par >= 0).flatten()
+    p = par[c]
+    c1, c2, q1, q2, a, b, cc = FLT.pieces(X[p], Y[p], f['typ'][c], f['mid'][c], f['l1'][c], r['f1'][pk][c],
+                                          f['l2'][c], r['f2'][pk][c], f['lay'][c], r['p1'][pk][c], r['p2'][pk][c])
+    i1, i2 = torch.nonzero(c1).flatten(), torch.nonzero(c2).flatten()
+    id1 = torch.full((len(c),), -1, dtype=torch.long); id1[i1] = n + torch.arange(len(i1))
+    id2 = torch.full((len(c),), -1, dtype=torch.long); id2[i2] = n + len(i1) + torch.arange(len(i2))
+    up2 = torch.where(c1, id1, p)
+    newpar = par.clone(); newpar[c] = torch.where(c2, id2, up2)
+    X = torch.cat([X, q1[0][i1], q2[0][i2]]); Y = torch.cat([Y, q1[1][i1], q2[1][i2]])
+    par = torch.cat([newpar, p[i1], up2[i2]])
+    out = {}
+    for k, ka in (('slo', 'lo'), ('shi', 'hi'), ('typ', 'typ'), ('mid', 'mid'), ('l1', 'l1'), ('l2', 'l2'),
+                  ('lay', 'l3')):
+        v = f[k].clone()
+        if k not in ('slo', 'shi'):
+            v[c] = cc['l3' if k == 'lay' else k]
+        out[k] = torch.cat([v, a[ka][i1], b[ka][i2]])
+    return _objective(G, X, Y, par, out['slo'], out['shi'], out['typ'], out['mid'], out['l1'], out['l2'], out['lay'])
 
 
 def _tree_dp(G, x, y, fl, fh, parent):
@@ -149,6 +182,83 @@ class DagDPTest(unittest.TestCase):
         self.assertGreater(shifted, 10)                                    # DAGs with detours among them
 
 
+def _leg_options(G, hz, line, a, b):
+    """Every way to lay one leg: (layer at a, layer at b, cost), one change at most at a candidate point."""
+    t = lambda v: torch.tensor([v])  # noqa: E731
+    hz = bool(hz)
+    W = G.leg(t(hz), t(line), t(a), t(b))[0]
+    out = [(l_, l_, float(W[l_])) for l_ in range(G.L)]
+    k = abs(b - a); d = max(k // 20, 1); sg = 1 if b >= a else -1
+    for j in range(1, max((k - 1) // d, 0) + 1):
+        p = a + sg * j * d
+        wa = G.leg(t(hz), t(line), t(a), t(p))[0]; wb = G.leg(t(hz), t(line), t(p), t(b))[0]
+        V = G.vias(*((t(p), t(line)) if hz else (t(line), t(p))))[0]
+        out += [(ls, la, float(wa[ls] + wb[la] + abs(V[la] - V[ls]))) for ls in range(G.L) for la in range(G.L)
+                if ls != la]
+    return out
+
+
+def _link_brute_force(G, x, y, fl, fh):
+    """The least cost of a two-node tree (root 0, child 1) with layer changes: every candidate, every layer and
+    change point of each leg, every bend and node via stack."""
+    best = float('inf')
+    t = lambda v: torch.tensor([int(v)])  # noqa: E731
+    px, py, cx, cy = t(x[0]), t(y[0]), t(x[1]), t(y[1])
+    typ, mid, val = C._candidates(px, py, cx, cy, G.nx, G.ny, 0, 0)
+    Vr, Vc = G.vias(x[:1], y[:1])[0], G.vias(x[1:], y[1:])[0]
+    for k in range(2):
+        if not bool(val[0, k]):
+            continue
+        legs, bends = C._geometry(px, py, cx, cy, typ[:, k], mid[:, k])
+        V1, V2 = G.vias(*bends[0])[0], G.vias(*bends[1])[0]
+        for (l1, f1, w1), (l2, f2, w2) in itertools.product(_leg_options(G, *(int(v) for v in legs[0])),
+                                                            _leg_options(G, *(int(v) for v in legs[1]))):
+            if not (np.isfinite(w1) and np.isfinite(w2)):
+                continue
+            for l3 in range(G.L):
+                c = w1 + w2 + abs(float(V1[f1] - V1[l2])) + abs(float(V2[f2] - V2[l3]))
+                rlo, rhi = min(int(fh[0]), l1), max(int(fl[0]), l1)
+                clo, chi = min(int(fh[1]), l3), max(int(fl[1]), l3)
+                best = min(best, c + float(Vr[rhi] - Vr[rlo]) + float(Vc[chi] - Vc[clo]))
+    return best
+
+
+class FLTTest(unittest.TestCase):
+    def test_link_brute_force(self):
+        """The DP with flexible layer transitions on a two-node tree: the least cost over every way to lay its link
+        (each leg changing its layer once at most, at InstantGR 2.0's candidate points); the picked tree with its
+        changes as nodes has that objective; never more than without them."""
+        rng = np.random.default_rng(1)
+        changed = 0
+        for it in range(80):
+            nx, ny, L = (30, 9, 4) if it % 2 else (9, 30, 5)
+            G = _grid(rng, nx, ny, L)
+            cells = rng.choice(nx * ny, 2, replace=False)
+            x = torch.as_tensor(cells % nx); y = torch.as_tensor(cells // nx)
+            fl = torch.as_tensor(rng.integers(0, 2, 2)); fh = fl.clone()
+            D = Dag(x, y, fl, fh, torch.tensor([-1, 0]), torch.zeros(ny, nx), torch.zeros(nx, ny), nx, ny, L)
+            r = D.run(G, triton=False, flt=True)
+            got = float(r['cost'][0])
+            self.assertAlmostEqual(got, _link_brute_force(G, x, y, fl, fh), places=6)
+            self.assertLessEqual(got, float(D.run(G, triton=False)['cost'][0]) + 1e-9)
+            self.assertAlmostEqual(_expanded_objective(G, D, r), got, places=6)
+            changed += bool(r['f1'][1] != r['l1'][1] or r['f2'][1] != r['l2'][1])
+        self.assertGreater(changed, 10)
+
+    def test_dag(self):
+        """On DAGs of random trees: the picked trees with their changes as nodes have the DP's cost, never more than
+        without the changes."""
+        rng = np.random.default_rng(4)
+        for it in range(20):
+            G = _grid(rng, 30 if it % 2 else 10, 10 if it % 2 else 30, (4, 6)[it % 2])
+            forest, CPH, CPV = _random_forest(rng, G)
+            D, _ = _dag(G, forest, CPH, CPV)
+            r = D.run(G, triton=False, flt=True)
+            cost = float(r['cost'][D.roots].sum())
+            self.assertLessEqual(cost, float(D.run(G, triton=False)['cost'][D.roots].sum()) + 1e-9)
+            self.assertAlmostEqual(_expanded_objective(G, D, r) / cost, 1.0, places=9)
+
+
 def _random_forest(rng, G, trees=1, n_lo=3, n_hi=25):
     """Random trees on G's grid (per tree x, y, fl, fh, parent (local)) and a random congestion view (CPH, CPV)."""
     nx, ny, L = G.nx, G.ny, G.L
@@ -190,29 +300,42 @@ def _on(G, dev):
 
 
 def _commit_picked(G, D, r):
+    """The picked links' demand, the links with layer changes by their pieces."""
     from attar.algo.cugr_triton import commit
     from attar.algo.instantgr_triton import _Paths
     pk = torch.nonzero(r['picked']).flatten()
+    chg = (r['parent'][pk] >= 0) & ((r['f1'][pk] != r['l1'][pk]) | (r['f2'][pk] != r['l2'][pk]))
     commit(G, {'parent_t': r['parent'], 'x_t': D.X, 'y_t': D.Y},
-           _Paths(r['typ'], r['mid'], r['l1'], r['l2'], r['lay']), pk, 1)
+           _Paths(r['typ'], r['mid'], r['l1'], r['l2'], r['lay']), pk[~chg], 1)
+    c = pk[chg]
+    if len(c):
+        p = r['parent'][c]
+        FLT.commit(G, D.X[p], D.Y[p], D.X[c], D.Y[c], r['typ'][c], r['mid'][c], r['l1'][c], r['f1'][c], r['l2'][c],
+                   r['f2'][c], r['lay'][c], r['p1'][c], r['p2'][c])
 
 
 @unittest.skipUnless(torch.cuda.is_available() and C._TRITON_DP, 'needs CUDA and Triton')
 class DagTritonTest(unittest.TestCase):
     def test_against_torch(self):
-        """The Triton DP (double): the torch path's least cost; its traceback a tree of that objective. Single
-        precision: within rounding."""
+        """The Triton DP (double): the torch path's least cost; its traceback a tree of that objective (with flt, its
+        layer changes as nodes). Single precision: within rounding."""
         cuda = torch.device('cuda')
         rng = np.random.default_rng(11)
-        for it in range(60):
-            G = _grid(rng, 12, 11, (4, 6, 9)[it % 3])
+        for it in range(80):
+            flt = it % 2 == 1
+            G = _grid(rng, 12 if it % 4 < 2 else 40, 11 if it % 4 < 2 else 37, (4, 6, 9)[it % 3])
             forest, CPH, CPV = _random_forest(rng, G)
             D, _ = _dag(G, forest, CPH, CPV)
             Dc, _ = _dag(G, forest, CPH, CPV, dev=cuda)
-            best = float(D.run(G, triton=False)['cost'][D.roots].sum())
+            best = float(D.run(G, triton=False, flt=flt)['cost'][D.roots].sum())
             Gc = _on(G, cuda)
             for fp32 in (False, True):
-                r = {k: v.cpu() for k, v in Dc.run(Gc, triton=True, fp32=fp32).items()}
+                r = {k: v.cpu() for k, v in Dc.run(Gc, triton=True, fp32=fp32, flt=flt).items()}
+                places = 3 if fp32 else 6
+                if flt:
+                    self.assertAlmostEqual(float(r['cost'][D.roots].sum()) / best, 1.0, places=places)
+                    self.assertAlmostEqual(_expanded_objective(G, D, r) / best, 1.0, places=places)
+                    continue
                 pk = torch.nonzero(r['picked']).flatten()
                 idx = torch.full((D.N,), -1, dtype=torch.long); idx[pk] = torch.arange(len(pk))
                 pp = torch.where(r['parent'][pk] >= 0, idx[r['parent'][pk].clamp(min=0)], -1)
@@ -229,18 +352,19 @@ class DagTritonTest(unittest.TestCase):
         from attar.algo.instantgr_triton import DagRun
         cuda = torch.device('cuda')
         rng = np.random.default_rng(5)
-        for it in range(10):
-            G = _on(_grid(rng, 12, 11, 6), cuda)
+        for it in range(16):
+            flt = it % 2 == 1
+            G = _on(_grid(rng, 30, 11, 6), cuda)
             G2 = _on(G, cuda)
             forest, CPH, CPV = _random_forest(rng, G, trees=4)
             D, tree = _dag(G, forest, CPH, CPV, dev=cuda)
-            R = DagRun(D, tree[D.orig], len(forest), fp32=False)
+            R = DagRun(D, tree[D.orig], len(forest), fp32=False, flt=flt)
             for b in range(len(forest)):
                 G.costs()
                 R.route(b, G, commit=True)
                 Db, _ = _dag(G2, forest[b:b + 1], CPH, CPV, dev=cuda)
                 G2.costs()
-                rb = Db.run(G2, triton=True, fp32=False)
+                rb = Db.run(G2, triton=True, fp32=False, flt=flt)
                 _commit_picked(G2, Db, rb)
                 rts = D.roots[tree[D.roots] == b]
                 self.assertAlmostEqual(float(R.cost[rts].min(1).values.sum()), float(rb['cost'][Db.roots].sum()),
@@ -249,65 +373,96 @@ class DagTritonTest(unittest.TestCase):
 
 
 class BatchesTest(unittest.TestCase):
-    def test_against_rounds(self):
-        """instantgr._batches (by events): the batches of the plain rounds (per round the nets that have the lowest
-        rank in every gcell of their footprint among the nets left), with and without a cap on their number."""
+    def test_first_fit(self):
+        """instantgr._batches (commit-check rounds): first fit in rank order (each net into the first batch with no
+        net of a common key), with and without a cap on the number of batches."""
         from attar.algo.instantgr import _batches
 
-        def rounds(fn, fc, rank, ncell, mb):
+        def first_fit(fn, fk, rank, mb):
             n = len(rank)
-            batch = torch.full((n,), -1, dtype=torch.long)
-            left = torch.ones(n, dtype=torch.bool)
-            nb = 0
-            while bool(left.any()):
-                if nb == mb - 1:
-                    batch[left] = nb
-                    return batch, nb + 1
-                live = left[fn]
-                cm = torch.full((ncell,), n, dtype=torch.long).scatter_reduce(0, fc[live], rank[fn[live]], 'amin')
-                bad = torch.zeros(n, dtype=torch.bool)
-                bad[fn[live & (cm[fc] != rank[fn])]] = True
-                take = left & ~bad
-                batch[take] = nb
-                left &= ~take
-                nb += 1
-            return batch, nb
+            keys = [set() for _ in range(n)]
+            for v, k in zip(fn.tolist(), fk.tolist()):
+                keys[v].add(k)
+            batch, used = [-1] * n, []
+            for v in sorted(range(n), key=lambda v: int(rank[v])):
+                for i, u in enumerate(used):
+                    if i == mb - 1 or not (keys[v] & u):
+                        break
+                else:
+                    used.append(set()); i = len(used) - 1
+                batch[v] = i
+                used[i] |= keys[v]
+            return torch.as_tensor(batch), len(used)
         g = torch.Generator().manual_seed(0)
         for it in range(300):
             n = int(torch.randint(1, 60, (1,), generator=g)); nc = int(torch.randint(1, 40, (1,), generator=g))
             k = int(torch.randint(0, 300, (1,), generator=g))
-            fn = torch.randint(0, n, (k,), generator=g); fc = torch.randint(0, nc, (k,), generator=g)
+            fn = torch.randint(0, n, (k,), generator=g); fk = torch.randint(0, nc, (k,), generator=g)
             rank = torch.randperm(n, generator=g)
             mb = int(torch.randint(1, 10, (1,), generator=g)) if it % 3 == 0 else 1 << 20
-            a, b = rounds(fn, fc, rank, nc, mb), _batches(fn, fc, rank, nc, mb)
+            a, b = first_fit(fn, fk, rank, mb), _batches(fn, fk, rank, mb)
             self.assertTrue(torch.equal(a[0], b[0]))
             self.assertEqual(a[1], b[1])
 
+    def test_footprint(self):
+        """instantgr._footprint: the segments of an edge's L-shapes by direction (a straight edge: its own; a bent
+        one: its box's four sides), a horizontal and a vertical segment never sharing a key."""
+        from attar.algo.instantgr import _footprint
+        nx, ny = 10, 8
+        t = lambda *v: torch.tensor(v)  # noqa: E731
+        # (child x, y, parent x, y): horizontal 2..5 on row 3; vertical 4, 1..2; bent (1, 1)-(3, 2)
+        fn, fk = _footprint(t(2, 4, 1), t(3, 1, 1), t(5, 4, 3), t(3, 2, 2), t(0, 1, 2), nx, ny)
+        got = {(int(n), int(k)) for n, k in zip(fn, fk)}
+        H = lambda x, y: y * nx + x  # noqa: E731
+        V = lambda x, y: nx * ny + x * ny + y  # noqa: E731
+        want = {(0, H(x, 3)) for x in range(2, 6)} | {(1, V(4, y)) for y in (1, 2)}
+        want |= {(2, H(x, y)) for x in (1, 2, 3) for y in (1, 2)} | {(2, V(x, y)) for x in (1, 3) for y in (1, 2)}
+        self.assertEqual(got, want)
 
-@unittest.skipUnless(torch.cuda.is_available() and C._TRITON_DP, 'needs CUDA and Triton')
-class MazeSearchTest(unittest.TestCase):
-    def test_graphs(self):
-        """instantgr_maze._search (its sweeps as a CUDA graph): cugr_maze._search's segments and failures."""
-        from attar.algo import cugr_maze, instantgr_maze
-        cuda = torch.device('cuda')
-        rng = np.random.default_rng(2)
-        for it in range(5):
-            nb = int(rng.integers(1, 12))
-            Ws, Hs = rng.integers(3, 30, nb), rng.integers(3, 30, nb)
-            Wm, R = int(Ws.max()), int(Hs.sum())
-            eh = torch.as_tensor(rng.random((R, Wm - 1)) * 3 + 1, device=cuda)
-            ev = torch.as_tensor(rng.random((R - 1, Wm)) * 3 + 1, device=cuda)
-            roff = np.r_[0, np.cumsum(Hs)]
-            jobs = []
-            for j in range(nb):
-                k = int(rng.integers(2, min(12, Ws[j] * Hs[j])))
-                jobs.append((j, 0, int(roff[j]), int(Ws[j]), int(Hs[j]), rng.choice(Ws[j] * Hs[j], k, replace=False)))
-            outs = []
-            for f in (cugr_maze._search, instantgr_maze._search):
-                seg, fail = f(jobs, eh, ev, Wm, 1.5, cuda)
-                outs.append((seg[np.lexsort(seg[:, ::-1].T)], fail))
-            self.assertTrue(np.array_equal(outs[0][0], outs[1][0]))
-            self.assertTrue(np.array_equal(outs[0][1], outs[1][1]))
+
+class SplitTest(unittest.TestCase):
+    def test_pieces(self):
+        """instantgr._split: nets of at most k pins as they are; the others' trees cut at pin gcells (each cut pin
+        the root of one piece and a leaf of another), every edge in one piece, every piece a tree, a piece of more
+        than k pins only below a pin (k pins or more under it, none cut)."""
+        from attar.algo.instantgr import _split
+        rng = np.random.default_rng(8)
+        for it in range(40):
+            E, k = int(rng.integers(1, 6)), int(rng.integers(2, 6))
+            T = {q: [] for q in ('net', 'x', 'y', 'fl', 'fh', 'parent', 'depth')}
+            for e in range(E):
+                n = int(rng.integers(1, 40))
+                off = len(T['net'])
+                par = [-1] + [int(rng.integers(0, v)) for v in range(1, n)]
+                dep = [0] * n
+                for v in range(1, n):
+                    dep[v] = dep[par[v]] + 1
+                pin = rng.random(n) < 0.6
+                pin[0] = True
+                T['net'] += [e] * n; T['x'] += list(range(n)); T['y'] += [e] * n
+                T['fl'] += [0 if p else 3 for p in pin]; T['fh'] += [0] * n
+                T['parent'] += [p + off if p >= 0 else -1 for p in par]; T['depth'] += dep
+            T = {q: np.asarray(v, np.int64) for q, v in T.items()}
+            out, owner, n_p = _split(T, E, k)
+            pins = np.bincount(T['net'][T['fl'] <= T['fh']], minlength=E)
+            self.assertEqual(len(owner), n_p)
+            # edges by (net, child gcell, parent gcell): the same set, each once
+            ed = lambda S, own: sorted((int(own[S['net'][v]]), int(S['x'][v]), int(S['x'][S['parent'][v]]))  # noqa
+                                       for v in np.flatnonzero(S['parent'] >= 0))
+            self.assertEqual(ed(out, owner), ed(T, np.arange(E)))
+            for p in range(n_p):
+                v = np.flatnonzero(out['net'] == p)
+                self.assertTrue(np.all(np.diff(v) == 1))                        # (grouped)
+                roots = v[out['parent'][v] < 0]
+                self.assertEqual(len(roots), 1)
+                self.assertTrue(np.all(out['depth'][roots] == 0))
+                c = v[out['parent'][v] >= 0]
+                self.assertTrue(np.all(out['net'][out['parent'][c]] == p))
+                self.assertTrue(np.all(out['depth'][c] == out['depth'][out['parent'][c]] + 1))
+                if pins[owner[p]] <= k:
+                    self.assertEqual(len(v), int((T['net'] == owner[p]).sum()))   # (not cut)
+                r = roots[0]
+                self.assertTrue(out['fl'][r] <= out['fh'][r])                   # (a pin, or the net's root)
 
 
 class ISPD24CostTest(unittest.TestCase):
@@ -357,7 +512,7 @@ class ISPD24CostTest(unittest.TestCase):
 class InstantGRRouteTest(unittest.TestCase):
     def test_route_a_design(self):
         """Every multi-gcell net routed in one connected piece, every pin reached, stats as cugr's."""
-        from attar.timing import grpar
+        from attar.eval.timing import grpar
         from test_cugr import components
         d = need(GCD)
         d.load_reference()
@@ -370,7 +525,26 @@ class InstantGRRouteTest(unittest.TestCase):
         rt._n_ptr = n
         c = components(rt)
         self.assertTrue((c[rt.routed()] == 1).all())
-        self.assertLessEqual(st['overflow_3d'], st['overflow_initial'])
+        self.assertEqual(st['overflow_3d'], 0)
+
+    def test_route_congested(self):
+        """With less capacity (overflow, so the DAG routing, its layer changes and the subnets all run): every net
+        in one connected piece, every pin reached."""
+        from attar.eval.timing import grpar
+        from test_cugr import components
+        d = need(GCD)
+        d.load_reference()
+        rt, st = d.global_route(engine='instantgr', verbose=False, adjustment=0.7)
+        self.assertGreater(st['overflow_initial'], 0)
+        self.assertGreater(st['nets_ripped'][0], 0)
+        self.assertGreater(st['flt_changes'], 0)
+        self.assertGreater(st['subnets'], st['nets_routed'] - 50)
+        n = d.raw['n_ptr']
+        net = grpar.build(d, rt, json.load(open(os.path.join(d.path, 'timing.json')))['rc'])
+        self.assertEqual(net['pins_missing'], 0)
+        rt._n_ptr = n
+        c = components(rt)
+        self.assertTrue((c[rt.routed()] == 1).all())
 
 
 if __name__ == '__main__':

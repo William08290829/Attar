@@ -1,27 +1,29 @@
-"""instantgr: global routing with InstantGR's flow (S. Lin, L. Xiao, J. Liu, E. F. Y. Young, "InstantGR: Scalable GPU
-parallelization for global routing", ICCAD 2024): CUGR 2.0's first two stages, each run once, on conflict-free
-batches of nets, then CUGR 2.0's third: d.global_route(engine='instantgr').
+"""instantgr: global routing with InstantGR's flow, its 2.0 version (L. Xiao, S. Lin, J. Liu, Q. Duan, T.-Y. Ho,
+E. F. Y. Young, "InstantGR: Scalable GPU parallelization for 3-D global routing", IEEE TCAD 45(1), 2026; the 1.0
+version: S. Lin, L. Xiao, J. Liu, E. F. Y. Young, ICCAD 2024): CUGR 2.0's first two stages, each run once, on
+conflict-free batches of nets: d.global_route(engine='instantgr').
 
-The same inputs, trees and layer DP as attar.algo.cugr (whose building blocks it uses); the cost model cugr's with CUGR 2.0's
-weights by default (via 8 x the lowest pitch / the tile, short 500 x the layer's pitch / the lowest's: 100x cugr's 5;
-the best on the ISPD 2015 suite, experiments/instantgr), the two then differing only in their flow, cugr's negotiated rip-up
-and reroute and maze rounds against InstantGR's single passes; or InstantGR's own (cost='ispd24': the ISPD 2024
-contest's exponential overflow cost, attar.algo.instantgr_cost).
+The same inputs, trees and layer DP as attar.algo.cugr (whose building blocks it uses); the cost model cugr's with CUGR
+2.0's weights by default (via 8 x the lowest pitch / the tile, short 500 x the layer's pitch / the lowest's: 100x
+cugr's 5; the best on the ISPD 2015 suite, experiments/instantgr), the two then differing only in their flow, cugr's
+negotiated rip-up and reroute and maze rounds against InstantGR's single passes; or InstantGR's own (cost='ispd24':
+the ISPD 2024 contest's exponential overflow cost, attar.algo.instantgr_cost).
 
-1. Pattern routing: per net its tree (grt's), each edge an L-shape (or the straight wire), the layers by CUGR's DP;
-   nets in conflict-free batches (no two nets of a batch near one gcell: their tree edges' boxes' borders, the gcells
-   their L-shapes can use, disjoint), largest half perimeter first into the batches (a priority independent set per
-   batch, as InstantGR's first fit), the batches routed in reverse (InstantGR's order), each against the demand of the
-   ones before it.
+0. Nets of more than 12 pins split into subnets (InstantGR 2.0's): each net's tree cut at pin gcells into pieces of
+   about 12 pins, a cut pin in both pieces (the root of one, a leaf of the other); the pieces are routed as nets of
+   their own (split: the pins per piece; 0: off).
+1. Pattern routing: per (sub)net its tree (grt's), each edge an L-shape (or the straight wire), the layers by CUGR's
+   DP; nets in conflict-free batches (InstantGR 2.0's: the horizontal and the vertical segments of their routing
+   graphs, here the L-shapes of the tree edges, disjoint by direction; largest half perimeter first, each net into
+   the first batch without a conflict), the batches routed in reverse (InstantGR's order), each against the demand of
+   the ones before it.
 2. DAG routing: the congestion view (a gcell edge with a layer of its direction used beyond capacity); the nets with
-   a wire over an overflowing edge ripped up together, then routed again in conflict-free batches (largest first) on
-   their routing DAGs with trunk detours (attar.algo.instantgr_dag: InstantGR's regions, ratio and tracks), the DP
-   picking per net its tree. On CUDA one DAG of all the ripped nets (it depends on their trees and the congestion
-   view only), its DP batch by batch in Triton kernels (attar.algo.instantgr_triton) without a host sync.
-3. Maze routing (CUGR 2.0's third stage; InstantGR has none): the nets still over an overflowing edge ripped up
-   together, then in conflict-free batches (smallest half perimeter first, CUGR 2.0's order) each net's tree by a
-   maze on its sparsified grid over CUGR 2.0's wire cost view (attar.algo.instantgr_maze), then the layer DP on it;
-   each batch against the routes of the ones before it.
+   a wire over an overflowing edge ripped up together, then routed again in conflict-free batches (by the segments of
+   their routing DAGs) on their routing DAGs with trunk detours (attar.algo.instantgr_dag: InstantGR's regions, ratio
+   and tracks), the DP picking per net its tree; each leg of a link may change its layer once (InstantGR 2.0's
+   flexible layer transition, attar.algo.instantgr_flt; flt=False: off), a change becoming a tree node. On CUDA one
+   DAG of all the ripped nets (it depends on their trees and the congestion view only), its DP batch by batch in
+   Triton kernels (attar.algo.instantgr_triton) without a host sync.
 """
 import time
 from types import SimpleNamespace
@@ -35,76 +37,135 @@ from .cugr import _TRITON_DP, _Batch, _commit, _Grid3D, _h2d, _legs, _Solution, 
 from .instantgr_dag import Dag
 
 
-def _footprint(cx, cy, px, py, cnet):
-    """Per tree edge (child (cx, cy), parent (px, py), net cnet) the gcells on its box's border: (net, x, y) of each."""
+def _footprint(cx, cy, px, py, cnet, nx, ny):
+    """Per edge (child (cx, cy), parent (px, py), net cnet) the gcells of its L-shapes' segments, by direction
+    (InstantGR 2.0's routing graph segments): its box's horizontal sides (rows y0, y1 over x0..x1) where it spans
+    columns, its vertical sides (columns x0, x1 over y0..y1) where it spans rows. Returns (net, key): key y nx + x on
+    a horizontal segment, nx ny + x ny + y on a vertical one."""
     x0, x1 = torch.minimum(cx, px), torch.maximum(cx, px)
     y0, y1 = torch.minimum(cy, py), torch.maximum(cy, py)
-    out = []
-    for lo_, hi_, fix, horiz in ((x0, x1, y0, True), (x0, x1, y1, True), (y0, y1, x0, False), (y0, y1, x1, False)):
-        n = hi_ - lo_ + 1
-        rep = torch.repeat_interleave(torch.arange(len(n), device=cx.device), n)
+    hs, vs = x1 > x0, y1 > y0
+    dv = vs & hs                                    # (a second side only where the box has two)
+    out_n, out_k = [], []
+    for m, lo_, hi_, fix, horiz in ((hs, x0, x1, y0, True), (hs & vs, x0, x1, y1, True),
+                                    (vs, y0, y1, x0, False), (dv, y0, y1, x1, False)):
+        i = torch.nonzero(m).flatten()
+        n = hi_[i] - lo_[i] + 1
+        rep = torch.repeat_interleave(i, n)
         t = lo_[rep] + torch.arange(len(rep), device=cx.device) - torch.repeat_interleave(torch.cumsum(n, 0) - n, n)
-        out.append((cnet[rep], t, fix[rep]) if horiz else (cnet[rep], fix[rep], t))
-    return tuple(torch.cat([o[i] for o in out]) for i in range(3))
+        out_n.append(cnet[rep])
+        out_k.append(fix[rep] * nx + t if horiz else nx * ny + fix[rep] * ny + t)
+    return torch.cat(out_n), torch.cat(out_k)
 
 
-def _batches(fp_net, fp_cell, rank, ncell, max_batches):
-    """Conflict-free batches of nets 0..len(rank)-1 (rank: lower first; a permutation): per batch a priority
-    independent set (a net joins when it has the lowest rank in every gcell of its footprint among the nets left); at
-    most max_batches batches (the last takes the nets left). Returns per net its batch and the number of batches.
-    By events: per gcell its nets by rank and the first of them left (its head); a net joins when it heads all its
-    gcells, then each of them moves on to its next net (the work once per footprint entry, not once per batch)."""
+def _batches(fp_net, fp_key, rank, max_batches):
+    """Conflict-free batches of nets 0..len(rank)-1 (rank: lower first; a permutation; fp_net, fp_key: the nets'
+    footprints): each net into the first batch with no net of the same key (InstantGR's batch generation, first fit
+    in rank order), at most max_batches batches (the last takes the nets left). Returns per net its batch and the
+    number of batches. A batch at a time by InstantGR 2.0's commit-check rounds: the nets left commit their keys, a
+    key to its lowest rank; a net holding all its keys joins the batch, a net sharing a key with one that joined is
+    out of it; until no net is left for the batch (the same batches as first fit)."""
     dev = rank.device
     n = len(rank)
     batch = torch.full((n,), -1, dtype=torch.long, device=dev)
     if not n:
         return batch, 0
-    inv = torch.empty_like(rank); inv[rank] = torch.arange(n, device=dev)
-    key = torch.unique(fp_cell.long() * n + rank[fp_net])          # (gcell, rank), distinct, sorted
-    cell, net = key // n, inv[key % n]
-    m = len(key)
-    first = torch.ones(m, dtype=torch.bool, device=dev)
-    first[1:] = cell[1:] != cell[:-1]
-    size = torch.bincount(net, minlength=n)
-    cnt = torch.bincount(net[first], minlength=n)                  # per net the gcells it heads
-    o = torch.argsort(net, stable=True)                            # per net its entries (positions in key)
-    ptr = torch.zeros(n + 1, dtype=torch.long, device=dev); ptr[1:] = torch.cumsum(size, 0)
+    u = torch.unique(fp_key.long() * n + fp_net)                   # (key, net) pairs, distinct
+    key, net = torch.unique(u // n, return_inverse=True)[1], u % n
+    C = int(key.max()) + 1 if len(key) else 0
+    r = rank[net]
     left = torch.ones(n, dtype=torch.bool, device=dev)
-    nleft, nb = n, 0
-    while nleft:
+    nb = 0
+    while bool(left.any()):
         if nb == max_batches - 1:
             batch[left] = nb
             return batch, nb + 1
-        take = torch.nonzero(left & (cnt == size)).flatten()
-        batch[take] = nb
-        left[take] = False
-        nleft -= len(take)
+        m = left[net]
+        k_, v_, r_ = key[m], net[m], r[m]                            # the entries of the nets left
+        key, net, r = k_, v_, r_
+        cand = left.clone()
+        used = torch.zeros(C, dtype=torch.bool, device=dev)
+        ck, cv, cr = k_, v_, r_
+        while True:
+            head = torch.full((C,), n, dtype=torch.long, device=dev).scatter_reduce(0, ck, cr, 'amin')
+            lose = torch.zeros(n, dtype=torch.bool, device=dev)
+            lose[cv[head[ck] != cr]] = True
+            win = cand & ~lose
+            batch[win] = nb
+            left &= ~win
+            cand &= ~win
+            used[ck[win[cv]]] = True
+            out = torch.zeros(n, dtype=torch.bool, device=dev)
+            out[cv[used[ck]]] = True
+            cand &= ~out
+            if not bool(cand.any()):
+                break
+            m = cand[cv]
+            ck, cv, cr = ck[m], cv[m], cr[m]
         nb += 1
-        if not nleft:
-            break
-        ln = size[take]
-        tot = int(ln.sum())
-        if tot:
-            e = o[torch.repeat_interleave(ptr[take] - torch.cat([ln.new_zeros(1), torch.cumsum(ln, 0)[:-1]]), ln)
-                  + torch.arange(tot, device=dev)]                 # the taken nets' entries: heads all
-            nx_ = e + 1
-            ok = nx_ < m
-            nx_ = nx_[ok]
-            nx_ = nx_[~first[nx_]]                                 # (the next net of the same gcell)
-            cnt.index_add_(0, net[nx_], torch.ones_like(nx_))
     return batch, nb
 
 
+def _split(T, E, k):
+    """The trees of T (as cugr._trees': grouped by net, parents global, depths) cut into pieces of about k pins:
+    bottom up, a pin gcell (not a root) whose part below it holds k pins or more starts a piece there (a copy of its
+    node, the piece's root; the node stays in the part above, a leaf). Only nets of more than k pins. Returns the
+    pieces' trees (grouped by piece) and per piece its net."""
+    net, parent, depth = T['net'], T['parent'], T['depth']
+    N = len(net)
+    pin = T['fl'] <= T['fh']
+    big = np.bincount(net[pin], minlength=E) > k
+    cnt = pin.astype(np.int64)
+    cut = np.zeros(N, bool)
+    order = np.argsort(-depth, kind='stable')
+    ds = depth[order]
+    bnd = np.r_[0, np.flatnonzero(np.diff(ds)) + 1, N]
+    for i in range(len(bnd) - 1):
+        v = order[bnd[i]:bnd[i + 1]]
+        v = v[parent[v] >= 0]
+        if not len(v):
+            continue
+        c = pin[v] & big[net[v]] & (cnt[v] >= k)
+        cut[v[c]] = True
+        np.add.at(cnt, parent[v], np.where(c, 1, cnt[v]))
+    cv = np.flatnonzero(cut)
+    if not len(cv):
+        return T, np.arange(E), E
+    m = len(cv)
+    cp = np.full(N, -1, np.int64); cp[cv] = N + np.arange(m)     # node -> its copy
+    par = np.concatenate([np.where((parent >= 0) & cut[np.maximum(parent, 0)], cp[np.maximum(parent, 0)], parent),
+                          np.full(m, -1, np.int64)])
+    cat = lambda a, b: np.concatenate([a, b])  # noqa: E731
+    x, y, fl, fh, nt = (cat(T[q], T[q][cv]) for q in ('x', 'y', 'fl', 'fh', 'net'))
+    dep = cat(depth, depth[cv])
+    up = np.where(par >= 0, par, np.arange(N + m))
+    while True:                                 # (the top of each node's piece by pointer jumping)
+        nu = up[up]
+        if np.array_equal(nu, up):
+            break
+        up = nu
+    tops = np.flatnonzero(par < 0)
+    tops = tops[np.lexsort((tops, nt[tops]))]                  # (pieces grouped by net)
+    pid = np.empty(N + m, np.int64); pid[tops] = np.arange(len(tops))
+    piece = pid[up]
+    o = np.lexsort((dep, piece))
+    inv = np.empty_like(o); inv[o] = np.arange(len(o))
+    par = par[o]
+    out = {'net': piece[o], 'x': x[o], 'y': y[o], 'fl': fl[o], 'fh': fh[o],
+           'parent': np.where(par >= 0, inv[np.maximum(par, 0)], -1), 'depth': (dep - dep[up])[o]}
+    return out, nt[tops], len(tops)
+
+
 def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose=True, cost='cugr', wl=1.0,
-                 via_cost=None, short_cost=None, slope=1.0, via_area=0.1, alpha=None, dag=True, detour=True, ratio=0.15, tracks=9,
-                 maze=True, maze_interval=10, maze_slope=0.5, maze_cells=1 << 25, max_batches=1 << 20,
-                 chunk=1 << 24):
+                 via_cost=None, short_cost=None, slope=1.0, via_area=0.1, alpha=None, dag=True, detour=True, ratio=0.15,
+                 tracks=9, flt=True, split=12, max_batches=1 << 20, chunk=1 << 24):
     """Route every net of d at pos (default: its placement) with InstantGR's flow (see the module docstring). Returns
     (GlobalRoutes, stats) as attar.algo.cugr's: overflow_initial the 3D overflow after the pattern routing,
-    overflow_dag after the DAG routing, seconds_2d the pattern routing, seconds_rrr the DAG routing, seconds_maze the
-    maze routing; maze_best [the overflow after the DAG routing, after the maze];
-    batches_pattern / batches_dag / batches_maze, nets_ripped (DAG, maze), nets_mazed, dag_regions / dag_shifts /
-    dag_nets_shifted.
+    overflow_dag (= overflow_3d) after the DAG routing, seconds_2d the pattern routing, seconds_rrr the DAG routing;
+    subnets (the routed pieces of nets), batches_pattern / batches_dag, nets_ripped (subnets), dag_regions /
+    dag_shifts / dag_nets_shifted, flt_changes (legs changing a layer).
+    split: the pins per subnet (nets of more than split pins cut into pieces; 0 or None: off; InstantGR 2.0's 12).
+    flt: InstantGR 2.0's flexible layer transition in the DAG routing.
     cost: 'cugr' (cugr's: wl, via_cost, short_cost, slope, via_area as cugr's; 'default': cugr's defaults, 1.5 / 5.0;
     None: CUGR 2.0's, 8 x the lowest pitch / the tile / 500 x the layer's pitch / the lowest's; by default CUGR 2.0's
     both) or 'ispd24' (InstantGR's: attar.algo.instantgr_cost; via_cost / short_cost
@@ -113,8 +174,7 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     detour: the DAG
     routing's trunk detours (False: the ripped up nets on their trees again); ratio / tracks: InstantGR's (the stems'
     growth at most ratio x the trunk's length; about `tracks` shifts per region); dag: the DAG routing stage at all.
-    maze: the maze stage; maze_interval: the sparse grid's spacing (CUGR 2.0's 10); maze_slope: the wire cost view's
-    logistic slope (CUGR 2.0's 0.5); maze_cells: sparse graph cells per maze launch at most (memory)."""
+    max_batches: batches per stage at most (the last takes the nets left)."""
     t0 = time.time()
     dev = torch.device(device) if device is not None else d.device
     g, h3, v3, pt, gp, play, p_net, deg, ok, E = _setup(d, pos, adjustment, layers)
@@ -143,6 +203,11 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     e, enet, n_flute = _net_branches(gp, p_net, deg, E, nx, ny, play=play, iterm=iterm, drv=drv, check=True,
                                      alpha=GRT_ALPHA if alpha is None else alpha)
     T, pnode = _trees(e, enet, gp, play, p_net, ok, drv, E, nx, ny, L)
+    E0 = E
+    if split:
+        T, owner, E = _split(T, E0, int(split))     # (from here on the pieces are the nets; owner: their nets)
+    else:
+        owner = np.arange(E0)
     for k in ('x', 'y', 'parent', 'net'):
         T[k + '_t'] = torch.as_tensor(T[k], device=dev)
     nets = np.unique(T['net'])
@@ -240,21 +305,24 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
         sol.store(B, B.gidx)
         _commit(G, T, sol, B.gidx, 1)
 
-    def batches(sel, largest_first=True):
-        """Conflict-free batches of the nets sel (by their present trees), by half perimeter (largest first, or
-        smallest): a list of net arrays."""
+    def batches(sel, edges=None):
+        """Conflict-free batches of the nets sel by half perimeter, largest first (their present trees' edges, or
+        edges: (child x, y, parent x, y, net) of their routing DAGs): a list of net arrays."""
         if not len(sel):
             return []
-        sel = sel[np.argsort(-hpwl[sel] if largest_first else hpwl[sel], kind='stable')]
+        sel = sel[np.argsort(-hpwl[sel], kind='stable')]
         rank = torch.arange(len(sel), device=dev)
         r_of = torch.full((E,), -1, dtype=torch.long, device=dev)
         r_of[_h2d(sel, dev)] = rank                                  # net -> its place in sel
-        nodes = _h2d(net_nodes(sel), dev)
-        par = T['parent_t'][nodes]
-        m = par >= 0
-        c, p = nodes[m], par[m]
-        fn, fx, fy = _footprint(T['x_t'][c], T['y_t'][c], T['x_t'][p], T['y_t'][p], r_of[T['net_t'][c]])
-        b, nb = _batches(fn, fy * nx + fx, rank, nx * ny, max_batches)
+        if edges is None:
+            nodes = _h2d(net_nodes(sel), dev)
+            par = T['parent_t'][nodes]
+            m = par >= 0
+            c, p = nodes[m], par[m]
+            edges = (T['x_t'][c], T['y_t'][c], T['x_t'][p], T['y_t'][p], T['net_t'][c])
+        cx_, cy_, px_, py_, en = edges
+        fn, fk = _footprint(cx_, cy_, px_, py_, r_of[en], nx, ny)
+        b, nb = _batches(fn, fk, rank, max_batches)
         b = _d2h(b)
         o = np.argsort(b, kind='stable')
         ptr = np.searchsorted(b[o], np.arange(nb + 1))
@@ -288,7 +356,7 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     ov0 = G.overflow()[0]
     # 2. DAG routing of the nets over an overflowing edge, all ripped up first
     t_ = clock()
-    stats_dag = dict(regions=0, shifts=0, shifted=0, batches=0, ripped=0)
+    stats_dag = dict(regions=0, shifts=0, shifted=0, batches=0, ripped=0, changes=0)
     if ov0 > 0 and dag:
         ch, cv = (G.dh > G.ch).any(0), (G.dv > G.cv).any(0)
         CPH = torch.cat([torch.zeros(ny, 1, device=dev), ch.float().cumsum(1)], 1)
@@ -296,8 +364,6 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
         of = bad_nets()
         stats_dag['ripped'] = len(of)
         _commit(G, T, sol, _h2d(net_nodes(of), dev), -1)
-        bd = batches(of)
-        stats_dag['batches'] = len(bd)
         acc = []                    # picked trees (device), into T at the end (T unchanged till then)
 
         def dag_of(nodes):
@@ -307,38 +373,95 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
             fl = torch.as_tensor(T['fl'][nodes], device=dev); fh = torch.as_tensor(T['fh'][nodes], device=dev)
             D = Dag(T['x_t'][gi], T['y_t'][gi], fl, fh, lp, CPH if detour else CPH * 0, CPV if detour else CPV * 0,
                     nx, ny, L, ratio, tracks)
-            stats_dag['regions'] += D.nR; stats_dag['shifts'] += D.nshift
             return D, gi
 
+        def dag_edges(D, gi):
+            """The DAG's edges (child x, y, parent x, y, net), for the batches."""
+            ch = D.e_child
+            pa = D.slot_par[D.e_slot]
+            return D.X[ch], D.Y[ch], D.X[pa], D.Y[pa], T['net_t'][gi[D.orig[ch]]]
+
         def picked(D, gi, r):
+            """The picked trees into acc; with flt each layer change a node (instantgr_flt.pieces)."""
             pk = torch.nonzero(r['picked']).flatten()
+            n = len(pk)
             newid = torch.full((D.N,), -1, dtype=torch.long, device=dev)
-            newid[pk] = torch.arange(len(pk), device=dev)
-            acc.append((T['net_t'][gi[D.orig[pk]]], pk >= len(gi), D.X[pk], D.Y[pk], D.FL[pk], D.FH[pk],
-                        torch.where(r['parent'][pk] >= 0, newid[r['parent'][pk].clamp(min=0)], -1),
-                        r['slo'][pk], r['shi'][pk], r['l1'][pk], r['l2'][pk], r['lay'][pk], r['typ'][pk], r['mid'][pk]))
+            newid[pk] = torch.arange(n, device=dev)
+            cols = [T['net_t'][gi[D.orig[pk]]], pk >= len(gi), D.X[pk], D.Y[pk], D.FL[pk], D.FH[pk],
+                    torch.where(r['parent'][pk] >= 0, newid[r['parent'][pk].clamp(min=0)], -1),
+                    r['slo'][pk], r['shi'][pk], r['l1'][pk], r['l2'][pk], r['lay'][pk], r['typ'][pk], r['mid'][pk]]
+            if flt:
+                f1, f2, p1, p2 = r['f1'][pk], r['f2'][pk], r['p1'][pk], r['p2'][pk]
+                par = cols[6]
+                c = torch.nonzero((par >= 0) & ((f1 != cols[9]) | (f2 != cols[10]))).flatten()
+                if len(c):
+                    from .instantgr_flt import pieces
+                    p = par[c]
+                    c1, c2, q1, q2, a, b, cc = pieces(cols[2][p], cols[3][p], cols[12][c], cols[13][c], cols[9][c],
+                                                      f1[c], cols[10][c], f2[c], cols[11][c], p1[c], p2[c])
+                    i1, i2 = torch.nonzero(c1).flatten(), torch.nonzero(c2).flatten()
+                    stats_dag['changes'] += len(i1) + len(i2)
+                    id1 = torch.full((len(c),), -1, dtype=torch.long, device=dev)
+                    id1[i1] = n + torch.arange(len(i1), device=dev)
+                    id2 = torch.full((len(c),), -1, dtype=torch.long, device=dev)
+                    id2[i2] = n + len(i1) + torch.arange(len(i2), device=dev)
+                    up2 = torch.where(c1, id1, p)
+                    par = par.clone(); par[c] = torch.where(c2, id2, up2)
+                    for k, v in ((9, cc['l1']), (10, cc['l2'])):
+                        cols[k] = cols[k].clone(); cols[k][c] = v
+                    nq = len(i1) + len(i2)
+                    fl_q = torch.full((nq,), L - 1, dtype=cols[4].dtype, device=dev)
+                    new = [torch.cat([cols[0][c[i1]], cols[0][c[i2]]]), torch.zeros(nq, dtype=torch.bool, device=dev),
+                           torch.cat([q1[0][i1], q2[0][i2]]).to(cols[2].dtype),
+                           torch.cat([q1[1][i1], q2[1][i2]]).to(cols[3].dtype),
+                           fl_q, torch.zeros(nq, dtype=cols[5].dtype, device=dev),
+                           torch.cat([p[i1], up2[i2]])]
+                    new += [torch.cat([a[ka][i1], b[ka][i2]]) for ka in ('lo', 'hi', 'l1', 'l2', 'l3', 'typ', 'mid')]
+                    cols[6] = par
+                    cols = [torch.cat([u, v.to(u.dtype)]) for u, v in zip(cols, new)]
+            acc.append(tuple(cols))
+
+        def commit_picked(D, r):
+            """The picked links' demand (CPU path; the layer changes' by their pieces)."""
+            pk = torch.nonzero(r['picked']).flatten()
+            Tq = {'parent_t': r['parent'], 'x_t': D.X, 'y_t': D.Y}
+            S = SimpleNamespace(typ=r['typ'], mid=r['mid'], l1=r['l1'], l2=r['l2'], l3=r['lay'])
+            if not flt:
+                _commit(G, Tq, S, pk, 1)
+                return
+            chg = (r['parent'][pk] >= 0) & ((r['f1'][pk] != r['l1'][pk]) | (r['f2'][pk] != r['l2'][pk]))
+            _commit(G, Tq, S, pk[~chg], 1)
+            c = pk[chg]
+            if len(c):
+                from .instantgr_flt import commit as flt_commit
+                p = r['parent'][c]
+                flt_commit(G, D.X[p], D.Y[p], D.X[c], D.Y[c], r['typ'][c], r['mid'][c], r['l1'][c], r['f1'][c],
+                           r['l2'][c], r['f2'][c], r['lay'][c], r['p1'][c], r['p2'][c])
+        # one DAG of all the ripped nets (it depends on their trees and the congestion view only): its edges make
+        # the batches (InstantGR 2.0: the segments of the augmented DAGs)
+        Dall, gall = dag_of(net_nodes(of))
+        stats_dag['regions'], stats_dag['shifts'] = Dall.nR, Dall.nshift
+        bd = batches(of, dag_edges(Dall, gall))
+        stats_dag['batches'] = len(bd)
         if dev.type == 'cuda' and _TRITON_DP:
-            # one DAG of all the ripped nets (it depends on their trees and the congestion view only), routed batch
-            # by batch on the device (attar.algo.instantgr_triton)
+            # routed batch by batch on the device (attar.algo.instantgr_triton)
             from .instantgr_triton import DagRun
-            D, gi = dag_of(net_nodes(of))
             bn = np.full(E, -1, np.int64)
             for i, sel in enumerate(bd):
                 bn[sel] = i
-            R = DagRun(D, _h2d(bn, dev)[T['net_t'][gi[D.orig]]], len(bd))
+            R = DagRun(Dall, _h2d(bn, dev)[T['net_t'][gall[Dall.orig]]], len(bd), flt=flt)
             for i in range(len(bd)):
                 G.costs()
                 R.route(i, G, commit=True)
-            picked(D, gi, R.result())
+            picked(Dall, gall, R.result())
         else:
+            del Dall
             for sel in bd:
                 D, gi = dag_of(net_nodes(sel))
                 G.costs()
-                r = D.run(G, chunk)
+                r = D.run(G, chunk, flt=flt)
                 picked(D, gi, r)
-                pk = torch.nonzero(r['picked']).flatten()
-                _commit(G, {'parent_t': r['parent'], 'x_t': D.X, 'y_t': D.Y},
-                        SimpleNamespace(typ=r['typ'], mid=r['mid'], l1=r['l1'], l2=r['l2'], l3=r['lay']), pk, 1)
+                commit_picked(D, r)
         if acc:
             # the new trees of all the batches: their nets' old nodes die
             off = torch.as_tensor(np.r_[0, np.cumsum([len(a[0]) for a in acc])[:-1]], device=dev)
@@ -360,44 +483,6 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
             ni = replace(of, new)
             sol.slo[ni], sol.shi[ni], sol.l1[ni], sol.l2[ni], sol.l3[ni], sol.typ[ni], sol.mid[ni] = cols[7:]
     t_dag = clock() - t_
-    o_dag = G.overflow()[0]
-    # 3. maze routing on the sparsified grid of the nets still over an overflowing edge, all ripped up first
-    t_ = clock()
-    stats_maze = dict(ripped=0, batches=0, mazed=0)
-    if maze and o_dag > 0:
-        from .instantgr_maze import sparse_maze_trees, wire_cost_view
-        if cost == 'ispd24':
-            wire_cost_view = lambda G, _: instantgr_cost.wire_cost_view(G)  # noqa: E731
-        of = bad_nets()
-        stats_maze['ripped'] = len(of)
-        _commit(G, T, sol, _h2d(net_nodes(of), dev), -1)
-        bm = batches(of, largest_first=False)                   # (CUGR 2.0's order: smallest first)
-        stats_maze['batches'] = len(bm)
-        count = 0
-        for sel in bm:
-            eh, ev = wire_cost_view(G, maze_slope)
-            nodes = net_nodes(sel)
-            nn = T['net'][nodes]
-            o = np.argsort(nn, kind='stable')
-            nodes, nn = nodes[o], nn[o]
-            bnd = np.r_[0, np.flatnonzero(np.diff(nn)) + 1, len(nn)]
-            jobs = []
-            for j in range(len(bnd) - 1):
-                idx = nodes[bnd[j]:bnd[j + 1]]
-                pins = idx[T['fl'][idx] <= T['fh'][idx]]
-                root = idx[T['parent'][idx] < 0][0]
-                pins = np.r_[root, pins[pins != root]]
-                jobs.append((int(nn[bnd[j]]), count + j, T['x'][pins], T['y'][pins], T['fl'][pins], T['fh'][pins]))
-            count += len(jobs)
-            new = sparse_maze_trees(G, eh, ev, jobs, via_cost, L, maze_interval, maze_cells)
-            stats_maze['mazed'] += len(new['nets'])
-            if len(new['x']):
-                replace(new['nets'], new)
-                route_trees(new['nets'])
-            rest = np.setdiff1d(sel, new['nets'])
-            if len(rest):
-                route_trees(rest)                               # (no maze tree: back on the old one)
-    t_maze = clock() - t_
     o3, o2, _ = G.overflow()
     alive = st['alive']
     t_la = time.time() - t0
@@ -405,7 +490,7 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     all_idx = torch.nonzero(alive).flatten()
     legs, bends, idx = _legs(T, sol, all_idx, dev)
     pl_net, pl = [], []
-    netv = torch.as_tensor(T['net'], device=dev)
+    netv = torch.as_tensor(owner, device=dev)[torch.as_tensor(T['net'], device=dev).clamp(min=0)]   # (the nets)
     for hz, line, a, b, lay, ii in legs:
         m = a != b
         hz, line, a, b, lay, ii = hz[m], line[m], a[m], b[m], lay[m], ii[m]
@@ -423,29 +508,27 @@ def global_route(d, pos=None, adjustment=None, layers=None, device=None, verbose
     vias = np.stack([sp[rep, 0], sp[rep, 1], sp[rep, 2], sp[rep, 3] + stp + 1], 1)
     planar = _d2h(torch.cat(pl)) if pl else np.zeros((0, 6), np.int64)
     br_net = _d2h(torch.cat(pl_net)) if pl_net else np.zeros(0, np.int64)
-    rt, routed = _routes_from_3d(d, br_net, planar, pt, gp, play, p_net, ok, E, g, lo, vias=vias,
+    rt, routed = _routes_from_3d(d, br_net, planar, pt, gp, play, p_net, ok, E0, g, lo, vias=vias,
                                  source='attar.algo.instantgr')
-    routed |= np.isin(np.arange(E), nets)
+    routed |= np.isin(np.arange(E0), owner[nets])
     if dev.type == 'cuda':
         torch.cuda.synchronize(dev)
     stats = {'wirelength_um': rt.wirelength(tile), 'vias': rt.vias(), 'branches': len(e),
              'nets_routed': int(routed.sum()), 'overflow_initial': ov0, 'overflow_2d': o2, 'overflow_3d': o3,
              'iterations': 0, 'la_rounds': 0, 'seconds': time.time() - t0, 'seconds_capacity': t_cap,
              'seconds_tree': t_tree - t_cap, 'seconds_2d': t_2d - t_tree, 'seconds_layers': t_la - t_2d,
-             'seconds_rrr': t_dag, 'seconds_maze': t_maze, 'seconds_maze_layers': 0.0,
-             'tile': tile, 'grid': (nx, ny), 'incremental': False, 'nets_rerouted': int((deg >= 2).sum()),
-             'trees_flute': n_flute, 'engine': 'instantgr', 'cost': cost, 'maze_best': [int(o_dag), int(o3)],
-             'maze_seconds': [round(t_maze, 2)],
-             'overflow_dag': int(o_dag), 'batches_maze': stats_maze['batches'], 'nets_mazed': [stats_maze['mazed']],
-             'tree_nodes': int(len(all_idx)), 'batches_pattern': len(bl), 'batches_dag': stats_dag['batches'],
-             'nets_ripped': [stats_dag['ripped'], stats_maze['ripped']], 'dag_regions': stats_dag['regions'],
-             'dag_shifts': stats_dag['shifts'], 'dag_nets_shifted': stats_dag['shifted'],
+             'seconds_rrr': t_dag, 'tile': tile, 'grid': (nx, ny), 'incremental': False,
+             'nets_rerouted': int((deg >= 2).sum()), 'trees_flute': n_flute, 'engine': 'instantgr', 'cost': cost,
+             'overflow_dag': int(o3), 'subnets': int(len(nets)), 'tree_nodes': int(len(all_idx)),
+             'batches_pattern': len(bl), 'batches_dag': stats_dag['batches'], 'nets_ripped': [stats_dag['ripped']],
+             'dag_regions': stats_dag['regions'], 'dag_shifts': stats_dag['shifts'],
+             'dag_nets_shifted': stats_dag['shifted'], 'flt_changes': stats_dag['changes'],
              'seconds_routes': time.time() - t0 - t_la}
     if verbose:
-        print('  instantgr: %d nets, %d / %d / %d batches, overflow 3D %d after the pattern routing, %d after the DAG '
-              'routing (%d nets ripped up, %d regions, %d nets shifted), %d after the maze (%d nets ripped up), '
-              'WL %d um, %d vias, %.2fs (pattern %.2f, DAG %.2f, maze %.2f)'
-              % (stats['nets_routed'], len(bl), stats_dag['batches'], stats_maze['batches'], ov0, o_dag,
-                 stats_dag['ripped'], stats_dag['regions'], stats_dag['shifted'], o3, stats_maze['ripped'],
-                 stats['wirelength_um'], stats['vias'], stats['seconds'], t_2d - t_tree, t_dag, t_maze))
+        print('  instantgr: %d nets (%d subnets), %d / %d batches, overflow 3D %d after the pattern routing, %d after '
+              'the DAG routing (%d subnets ripped up, %d regions, %d shifted, %d layer changes), WL %d um, %d vias, '
+              '%.2fs (pattern %.2f, DAG %.2f)'
+              % (stats['nets_routed'], len(nets), len(bl), stats_dag['batches'], ov0, o3, stats_dag['ripped'],
+                 stats_dag['regions'], stats_dag['shifted'], stats_dag['changes'], stats['wirelength_um'],
+                 stats['vias'], stats['seconds'], t_2d - t_tree, t_dag))
     return rt, stats

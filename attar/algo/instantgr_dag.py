@@ -31,6 +31,19 @@ def _jump(up):
         up = nxt
 
 
+def _change_points(G, X, Y, r):
+    """The change points p1, p2 of the picked links (as Dag.run's result r; the links' first coordinate where no
+    layer changes)."""
+    p1 = torch.zeros_like(r['l1']); p2 = torch.zeros_like(p1)
+    c = torch.nonzero(r['picked'] & (r['parent'] >= 0) & ((r['f1'] != r['l1']) | (r['f2'] != r['l2']))).flatten()
+    if len(c):
+        from .instantgr_flt import change_points
+        p = r['parent'][c]
+        p1[c], p2[c] = change_points(G, X[p], Y[p], X[c], Y[c], r['typ'][c], r['mid'][c], r['l1'][c], r['f1'][c],
+                                     r['l2'][c], r['f2'][c])
+    return p1, p2
+
+
 def _segsum(idx, val, n):
     return torch.zeros(n, dtype=val.dtype, device=val.device).index_add_(0, idx, val)
 
@@ -236,16 +249,19 @@ class Dag:
             h = nh
         self.h = h
 
-    def run(self, G, chunk=1 << 24, triton=None, fp32=True):
+    def run(self, G, chunk=1 << 24, triton=None, fp32=True, flt=False):
         """The DP and its traceback. Returns per DAG node: picked (bool), its parent in the picked tree (-1 at roots),
         layer, span (slo, shi), the link to its parent: candidate type, middle, layers l1, l2; and cost (the least
         below it, at its layer). triton: the Triton kernels (attar.algo.instantgr_triton; default: on CUDA), whose
-        sums and minima are single precision when fp32; else this torch path (double)."""
+        sums and minima are single precision when fp32; else this torch path (double). flt: InstantGR 2.0's flexible
+        layer transition (attar.algo.instantgr_flt): each of a link's two legs may change its layer once, from l1 to
+        f1 (the first leg, l1 at the parent) and from l2 to f2 (the second), at p1 / p2 (also returned; f1 == l1,
+        f2 == l2 where a leg keeps its layer)."""
         if triton is None:
             triton = self.dev.type == 'cuda' and _TRITON_DP
         if triton:
             from . import instantgr_triton
-            return instantgr_triton.run(self, G, fp32)
+            return instantgr_triton.run(self, G, fp32, flt)
         dev, L, N = self.dev, self.L, self.N
         X, Y, FL, FH = self.X, self.Y, self.FL, self.FH
         S_n = len(self.slot_par)
@@ -264,6 +280,9 @@ class Dag:
         K = typ.shape[1]
         bk = torch.zeros(E_n, L, dtype=torch.long, device=dev)
         a1 = torch.zeros(E_n, K, L, dtype=torch.uint8, device=dev); a2 = torch.zeros_like(a1)
+        fa1 = torch.zeros_like(a1); fa2 = torch.zeros_like(a1)     # (flt: the far layer of each leg per near layer)
+        if flt:
+            from .instantgr_flt import edge_costs
         Vn = G.vias(X, Y)
         ar = torch.arange(L, device=dev)
         le = ar[:, None] <= ar[None, :]
@@ -310,9 +329,18 @@ class Dag:
                 V1, V2 = G.vias(*bends[0]), G.vias(*bends[1])
                 A3 = W[2] + cost[self.e_child[J]][:, None, :].expand(m, K, L).reshape(-1, L)
                 B2, g2 = ((V2[:, None, :] - V2[:, :, None]).abs() + A3[:, None, :]).min(2)
-                A2 = W[1] + B2
+                if flt:
+                    A2, h2 = (edge_costs(G, *legs[1]) + B2[:, None, :]).min(2)
+                    fa2[J] = h2.view(m, K, L).to(torch.uint8)
+                else:
+                    A2 = W[1] + B2
                 B1, g1 = ((V1[:, None, :] - V1[:, :, None]).abs() + A2[:, None, :]).min(2)
-                lnk = (W[0] + B1).view(m, K, L)
+                if flt:
+                    lnk, h1 = (edge_costs(G, *legs[0]) + B1[:, None, :]).min(2)
+                    fa1[J] = h1.view(m, K, L).to(torch.uint8)
+                    lnk = lnk.view(m, K, L)
+                else:
+                    lnk = (W[0] + B1).view(m, K, L)
                 lnk = torch.where(val[J][:, :, None], lnk, INF)
                 Mc, kq = lnk.min(1)
                 bk[J] = kq
@@ -328,6 +356,7 @@ class Dag:
         par = torch.full((N,), -1, dtype=torch.long, device=dev)
         lay = torch.zeros(N, dtype=torch.long, device=dev)
         l1 = torch.zeros(N, dtype=torch.long, device=dev); l2 = torch.zeros_like(l1)
+        f1 = torch.zeros_like(l1); f2 = torch.zeros_like(l1)
         ctyp = torch.zeros(N, dtype=torch.long, device=dev); cmid = torch.zeros_like(ctyp)
         rt = self.roots
         if bool(torch.isinf(cost[rt].min(1).values).any()):
@@ -346,11 +375,15 @@ class Dag:
             x1 = RMa[Sl, plo, phi].long()
             e = sarg[Sl, x1]
             k_ = bk[e, x1]
-            x2 = a1[e, k_, x1].long()
-            x3 = a2[e, k_, x2].long()
+            y1 = fa1[e, k_, x1].long() if flt else x1
+            x2 = a1[e, k_, y1].long()
+            y2 = fa2[e, k_, x2].long() if flt else x2
+            x3 = a2[e, k_, y2].long()
             ch = self.e_child[e]
-            picked[ch] = True; par[ch] = pp; lay[ch] = x3; l1[ch] = x1; l2[ch] = x2
+            picked[ch] = True; par[ch] = pp; lay[ch] = x3; l1[ch] = x1; l2[ch] = x2; f1[ch] = y1; f2[ch] = y2
             ctyp[ch] = typ[e, k_]; cmid[ch] = mid[e, k_]
         ar_n = torch.arange(N, device=dev)
-        return {'picked': picked, 'parent': par, 'lay': lay, 'slo': slo[ar_n, lay], 'shi': shi[ar_n, lay],
-                'l1': l1, 'l2': l2, 'typ': ctyp, 'mid': cmid, 'cost': cost[ar_n, lay]}
+        out = {'picked': picked, 'parent': par, 'lay': lay, 'slo': slo[ar_n, lay], 'shi': shi[ar_n, lay],
+               'l1': l1, 'l2': l2, 'typ': ctyp, 'mid': cmid, 'cost': cost[ar_n, lay], 'f1': f1, 'f2': f2}
+        out['p1'], out['p2'] = _change_points(G, self.X, self.Y, out)
+        return out

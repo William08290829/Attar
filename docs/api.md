@@ -36,7 +36,7 @@ environment variables.
 | `pin_names(pins=None)`, `pin_index(names)`, `cell_index(names)` | names as OpenSTA prints them, and back to indices |
 | `timing(pos=None, crpr=True, routes=None)`, `timing_report(pos=None, endpoints=10, path=True)` | static timing as OpenSTA, placement parasitics or (`routes=`) global-routing parasitics; a re-time redoes only the nets that changed, and on the GPU only the timing cone they reach (bit for bit a full run). Returns a `TimingResult` (below) |
 | `gr_overflow(pos=None, adjustment=None, maps=False)` | global-routing overflow: RUDY demand against OpenROAD's gcell capacities |
-| `global_route(pos=None, verbose=True, previous=None, engine=None, timing=False, **kw)` | `(routes, stats)`: OpenROAD's gcell grid, pins and Steiner trees; `previous=routes` reroutes only the nets that moved; `engine='cugr'`: the routing engine `attar.algo.global_route`; `timing=True`: timing-driven, on the cugr engine (it implies `engine='cugr'`) ([Global routing](#global-routing)); `engine='instantgr'`: InstantGR's flow with CUGR 2.0's maze stage ([instantgr](instantgr.md)) |
+| `global_route(pos=None, verbose=True, previous=None, engine=None, timing=False, **kw)` | `(routes, stats)`: OpenROAD's gcell grid, pins and Steiner trees; `previous=routes` reroutes only the nets that moved; `engine='cugr'`: the routing engine `attar.algo.global_route`; `timing=True`: timing-driven, on the cugr engine (it implies `engine='cugr'`) ([Global routing](#global-routing)); `engine='instantgr'`: InstantGR 2.0's flow ([instantgr](instantgr.md)) |
 | `drv(pos=None)` | max slew, capacitance and fanout per pin, as OpenSTA `report_check_types` |
 | `power(pos=None)` | internal, switching and leakage power per instance, as OpenROAD `report_power` |
 | `timing_settings()`, `set_timing(**settings)`, `reset_timing()`, `ideal_clocks(clocks=None)` | edit the timing constraints in memory (the files stay), e.g. `s = d.timing_settings(); s['clocks']['clk']['period'] = 300; d.set_timing(clocks=s['clocks'])` |
@@ -98,8 +98,8 @@ another gcell or layer (a full route when more than `max_changed` of the nets ch
 router: aligned with OpenROAD's grt so that its overflow, wirelength and slacks score a placement as OpenROAD's would.
 `engine='cugr'` runs the global routing engine `attar.algo.global_route` instead (below), to change the routes
 rather than score them; `previous=` is the evaluation router's only (a ValueError with `engine='cugr'`).
-`engine='instantgr'` runs `attar.algo.instantgr.global_route`, InstantGR's flow with CUGR 2.0's maze stage
-([instantgr](instantgr.md)); no `previous=` either.
+`engine='instantgr'` runs `attar.algo.instantgr.global_route`, InstantGR 2.0's flow ([instantgr](instantgr.md)); no
+`previous=` either.
 `timing=True` runs the timing-driven cugr engine (`attar.algo.tdgr.route`, below); it implies `engine='cugr'`, and
 `engine='pattern'` with it is a ValueError.
 

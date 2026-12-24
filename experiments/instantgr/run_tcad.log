@@ -1,0 +1,281 @@
+device cuda (NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition), engines ['cugr', 'instantgr'], 18 designs
+after_fp/ispd2015/mgc_pci_bridge32_b
+  cugr     ov      177  WL      999675  vias    118615    12.81s  (maze 6.97s, 0.1 GB)
+  instantgr ov    20628  WL      931398  vias    120189     1.63s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2015/mgc_pci_bridge32_a
+  cugr     ov     2073  WL      813789  vias    116144    12.98s  (maze 6.71s, 0.0 GB)
+  instantgr ov     6695  WL      562314  vias    112675     0.46s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2015/mgc_fft_a
+  cugr     ov      178  WL     1064385  vias    134415    28.97s  (maze 15.69s, 0.1 GB)
+  instantgr ov    26583  WL      887766  vias    139398     1.57s  (maze 0.00s, 0.2 GB)
+after_fp/ispd2015/mgc_fft_b
+  cugr     ov     3986  WL     1221819  vias    149308    37.90s  (maze 30.91s, 0.1 GB)
+  instantgr ov    24933  WL     1071567  vias    149529     8.52s  (maze 0.00s, 0.2 GB)
+after_fp/ispd2015/mgc_fft_1
+  cugr     ov        0  WL      654189  vias    124518     0.86s  (maze 0.06s, 0.0 GB)
+  instantgr ov     2446  WL      624798  vias    138780     0.88s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2015/mgc_fft_2
+  cugr     ov        0  WL      617535  vias    124600     0.61s  (maze 0.00s, 0.0 GB)
+  instantgr ov     2704  WL      587373  vias    133946     1.43s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2015/mgc_des_perf_a
+  cugr     ov    10261  WL     2878743  vias    446842    23.48s  (maze 17.14s, 0.2 GB)
+  instantgr ov    27272  WL     2723115  vias    450825     1.97s  (maze 0.00s, 0.3 GB)
+after_fp/ispd2015/mgc_des_perf_1
+  cugr     ov        0  WL     1871016  vias    408143     3.08s  (maze 0.66s, 0.1 GB)
+  instantgr ov    11917  WL     1754379  vias    443454     3.07s  (maze 0.00s, 0.2 GB)
+after_fp/ispd2015/mgc_des_perf_b
+  cugr     ov        0  WL     2269662  vias    417032     0.94s  (maze 0.00s, 0.1 GB)
+  instantgr ov        6  WL     2268582  vias    435241     1.51s  (maze 0.00s, 0.2 GB)
+after_fp/ispd2015/mgc_edit_dist_a
+  cugr     ov    84613  WL     5721912  vias    619606    16.07s  (maze 10.28s, 0.2 GB)
+  instantgr ov   118730  WL     5260164  vias    629118     4.51s  (maze 0.00s, 0.9 GB)
+after_fp/ispd2015/mgc_matrix_mult_b
+  cugr     ov    15847  WL     4561839  vias    589239    54.12s  (maze 42.99s, 0.5 GB)
+  instantgr ov    54359  WL     3723204  vias    572908     2.64s  (maze 0.00s, 0.5 GB)
+after_fp/ispd2015/mgc_matrix_mult_c
+  cugr     ov     1222  WL     3827577  vias    554853    48.89s  (maze 32.92s, 0.3 GB)
+  instantgr ov    62577  WL     3587253  vias    571425     3.17s  (maze 0.00s, 0.5 GB)
+after_fp/ispd2015/mgc_matrix_mult_a
+  cugr     ov     1575  WL     4239288  vias    562862    48.49s  (maze 32.82s, 0.3 GB)
+  instantgr ov    38903  WL     4045248  vias    595644     2.88s  (maze 0.00s, 0.6 GB)
+after_fp/ispd2015/mgc_matrix_mult_1
+  cugr     ov        0  WL     3406431  vias    632576    10.19s  (maze 6.13s, 0.2 GB)
+  instantgr ov    18122  WL     3200418  vias    708490     7.58s  (maze 0.00s, 0.4 GB)
+after_fp/ispd2015/mgc_matrix_mult_2
+  cugr     ov        0  WL     3311202  vias    606927     6.45s  (maze 3.12s, 0.2 GB)
+  instantgr ov    11448  WL     3175578  vias    680020     4.98s  (maze 0.00s, 0.4 GB)
+after_fp/ispd2015/mgc_superblue19
+  cugr     ov        0  WL    20693377  vias   3266268    45.53s  (maze 19.72s, 1.4 GB)
+  instantgr ov    42231  WL    20606011  vias   3859600    14.47s  (maze 0.00s, 6.4 GB)
+after_fp/ispd2015/mgc_superblue14
+  cugr     ov        0  WL    29922378  vias   3987058    78.73s  (maze 52.95s, 1.7 GB)
+  instantgr ov    44757  WL    30078216  vias   4778730    23.78s  (maze 0.00s, 10.7 GB)
+after_fp/ispd2015/mgc_superblue16_a
+  cugr     ov     1927  WL    33038797  vias   4100370   149.49s  (maze 99.79s, 1.8 GB)
+  instantgr ov    85909  WL    32510566  vias   4873882    40.50s  (maze 0.00s, 15.5 GB)
+device cuda (NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition), engines ['cugr', 'instantgr'], 75 designs
+after_fp/iccad2025/NV_NVDLA_partition_c
+  cugr     ov       20  WL     2533662  vias   1306709    43.19s  (maze 25.36s, 0.6 GB)
+  instantgr ov    24600  WL     2488821  vias   1596965     5.60s  (maze 0.00s, 2.3 GB)
+after_fp/iccad2025/ac97_top
+  cugr     ov        0  WL       42280  vias     47399     0.32s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       42190  vias     56875     0.40s  (maze 0.00s, 0.0 GB)
+after_fp/iccad2025/aes
+  cugr     ov        0  WL       32456  vias     30418     0.27s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       32318  vias     37949     0.19s  (maze 0.00s, 0.0 GB)
+after_fp/iccad2025/aes_cipher_top
+  cugr     ov        0  WL       66418  vias     73135     0.49s  (maze 0.00s, 0.0 GB)
+  instantgr ov        1  WL       66019  vias     91490     0.65s  (maze 0.00s, 0.0 GB)
+after_fp/iccad2025/ariane
+  cugr     ov        0  WL     1121102  vias    797332     6.65s  (maze 1.48s, 0.3 GB)
+  instantgr ov     2997  WL     1116823  vias   1016478     3.43s  (maze 0.00s, 0.6 GB)
+after_fp/iccad2025/des
+  cugr     ov        0  WL        9858  vias     12412     0.22s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL        9818  vias     14959     0.10s  (maze 0.00s, 0.0 GB)
+after_fp/iccad2025/des3
+  cugr     ov        0  WL       12764  vias     14880     0.24s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       12690  vias     18394     0.14s  (maze 0.00s, 0.0 GB)
+after_fp/iccad2025/fpu
+  cugr     ov        0  WL       91931  vias    110449     0.48s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       91579  vias    134041     0.30s  (maze 0.00s, 0.0 GB)
+after_fp/iccad2025/mc_top
+  cugr     ov        0  WL       31074  vias     32704     0.25s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       30909  vias     39901     0.16s  (maze 0.00s, 0.0 GB)
+after_fp/iccad2025/mempool_tile_wrap
+  cugr     ov        1  WL     1467401  vias   1159568     3.92s  (maze 0.40s, 0.4 GB)
+  instantgr ov      674  WL     1468489  vias   1467748     6.08s  (maze 0.00s, 0.5 GB)
+after_fp/iccad2025/netcard_fast
+  cugr     ov        0  WL     4387599  vias   2263912    11.23s  (maze 2.49s, 0.7 GB)
+  instantgr ov     4147  WL     4401867  vias   2979938    11.56s  (maze 0.00s, 2.9 GB)
+after_fp/iccad2025/pci_bridge32
+  cugr     ov        0  WL       76612  vias     75860     0.46s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       76328  vias     91592     0.37s  (maze 0.00s, 0.0 GB)
+after_fp/iccad2025/tv80s
+  cugr     ov        0  WL       21042  vias     24080     0.24s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       20941  vias     30007     0.16s  (maze 0.00s, 0.0 GB)
+after_fp/ispd2018/test1
+  cugr     ov        0  WL      125805  vias     13408     0.41s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL      125700  vias     22892     0.16s  (maze 0.00s, 0.0 GB)
+after_fp/ispd2018/test10
+  cugr     ov        0  WL     8146512  vias   1601736     2.62s  (maze 0.00s, 0.7 GB)
+  instantgr ov        9  WL     8150235  vias   1779089     5.58s  (maze 0.00s, 1.0 GB)
+after_fp/ispd2018/test2
+  cugr     ov        0  WL     2011722  vias    147753     0.94s  (maze 0.00s, 0.1 GB)
+  instantgr ov        0  WL     2009844  vias    236200     0.90s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2018/test3
+  cugr     ov        0  WL     2190630  vias    149366     0.93s  (maze 0.00s, 0.1 GB)
+  instantgr ov        0  WL     2189598  vias    233556     1.11s  (maze 0.00s, 0.2 GB)
+after_fp/ispd2018/test4
+  cugr     ov        0  WL     3205111  vias    370823     1.88s  (maze 0.00s, 0.3 GB)
+  instantgr ov        0  WL     3204229  vias    577299     2.02s  (maze 0.00s, 0.4 GB)
+after_fp/ispd2018/test5
+  cugr     ov        0  WL     3306490  vias    623377     2.08s  (maze 0.00s, 0.4 GB)
+  instantgr ov        0  WL     3305239  vias    682772     2.42s  (maze 0.00s, 0.5 GB)
+after_fp/ispd2018/test6
+  cugr     ov        0  WL     4381921  vias    926422     2.66s  (maze 0.00s, 0.4 GB)
+  instantgr ov        0  WL     4380628  vias   1019244     2.81s  (maze 0.00s, 0.6 GB)
+after_fp/ispd2018/test7
+  cugr     ov        0  WL     7855779  vias   1523289     4.86s  (maze 0.00s, 0.9 GB)
+  instantgr ov        1  WL     7860031  vias   1675345     8.54s  (maze 0.00s, 1.1 GB)
+after_fp/ispd2018/test8
+  cugr     ov        0  WL     7881856  vias   1526139     4.61s  (maze 0.00s, 0.9 GB)
+  instantgr ov        0  WL     7885302  vias   1678579     6.41s  (maze 0.00s, 1.1 GB)
+after_fp/ispd2018/test9
+  cugr     ov        0  WL     6804621  vias   1516597     4.10s  (maze 0.00s, 0.7 GB)
+  instantgr ov        0  WL     6802548  vias   1663745     4.59s  (maze 0.00s, 0.9 GB)
+after_fp/ispd2019/test1
+  cugr     ov        0  WL       86944  vias     28363     0.47s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       86899  vias     29720     0.23s  (maze 0.00s, 0.0 GB)
+after_fp/ispd2019/test10
+  cugr     ov       16  WL    34496497  vias   7477052    44.34s  (maze 18.36s, 3.4 GB)
+  instantgr ov    60863  WL    34345749  vias   7801114    24.33s  (maze 0.00s, 4.7 GB)
+after_fp/ispd2019/test2
+  cugr     ov        0  WL     3007338  vias    612332     2.20s  (maze 0.00s, 0.6 GB)
+  instantgr ov        0  WL     3007224  vias    653762     2.32s  (maze 0.00s, 0.6 GB)
+after_fp/ispd2019/test3
+  cugr     ov        0  WL      120093  vias     48923     0.60s  (maze 0.02s, 0.0 GB)
+  instantgr ov        3  WL      120076  vias     50385     0.39s  (maze 0.00s, 0.0 GB)
+after_fp/ispd2019/test4
+  cugr     ov      310  WL     6328689  vias    244841    30.72s  (maze 16.67s, 0.3 GB)
+  instantgr ov   154523  WL     5915433  vias    391371     6.61s  (maze 0.00s, 0.9 GB)
+after_fp/ispd2019/test5
+  cugr     ov      227  WL     1106712  vias     55489     8.42s  (maze 4.06s, 0.1 GB)
+  instantgr ov    25158  WL     1016481  vias     82403     0.70s  (maze 0.00s, 0.1 GB)
+after_fp/ispd2019/test6
+  cugr     ov        0  WL     7933663  vias   1534936     6.29s  (maze 0.00s, 1.3 GB)
+  instantgr ov        0  WL     7937482  vias   1621152     9.63s  (maze 0.00s, 1.3 GB)
+after_fp/ispd2019/test7
+  cugr     ov        0  WL    14683182  vias   2973819     8.21s  (maze 0.00s, 1.6 GB)
+  instantgr ov        1  WL    14680759  vias   3117490    11.99s  (maze 0.00s, 2.0 GB)
+after_fp/ispd2019/test8
+  cugr     ov        0  WL    22643113  vias   4555851    10.66s  (maze 0.00s, 2.2 GB)
+  instantgr ov        0  WL    22643385  vias   4862002    11.95s  (maze 0.00s, 3.2 GB)
+after_fp/ispd2019/test9
+  cugr     ov        0  WL    34826701  vias   7540253    20.21s  (maze 0.00s, 3.5 GB)
+  instantgr ov        0  WL    34808962  vias   8058445    17.14s  (maze 0.00s, 4.6 GB)
+after_fp/ispd2024/ariane133_51
+  cugr     ov        0  WL     4469800  vias    661968     1.34s  (maze 0.00s, 0.4 GB)
+  instantgr ov        0  WL     4469726  vias    697088     1.54s  (maze 0.00s, 0.4 GB)
+after_fp/ispd2024/ariane133_68
+  cugr     ov        0  WL     4613024  vias    666641     1.23s  (maze 0.00s, 0.3 GB)
+  instantgr ov        1  WL     4616418  vias    701848     1.55s  (maze 0.00s, 0.4 GB)
+after_fp/ispd2024/bsg_chip
+  cugr     ov        0  WL    28207031  vias   4260552     7.38s  (maze 0.00s, 1.9 GB)
+  instantgr ov     3303  WL    28211554  vias   4396807     7.37s  (maze 0.00s, 2.3 GB)
+after_fp/ispd2024/mempool_tile
+  cugr     ov        0  WL     4256597  vias    732699     1.23s  (maze 0.00s, 0.3 GB)
+  instantgr ov       48  WL     4249629  vias    772052     2.64s  (maze 0.00s, 0.3 GB)
+after_fp/ispd2024/nvdla
+  cugr     ov        0  WL     9583991  vias   1012411     3.24s  (maze 0.00s, 0.7 GB)
+  instantgr ov     9707  WL     9592230  vias   1054708     5.27s  (maze 0.00s, 1.2 GB)
+after_fp/ns3k/aes
+  cugr     ov        0  WL      120166  vias     62087     0.42s  (maze 0.00s, 0.0 GB)
+  instantgr ov        2  WL      119145  vias     69894     0.35s  (maze 0.00s, 0.0 GB)
+after_fp/ns3k/ariane133
+  cugr     ov        0  WL     2443223  vias    917268     2.11s  (maze 0.00s, 0.3 GB)
+  instantgr ov      178  WL     2422206  vias   1026745     2.17s  (maze 0.00s, 0.4 GB)
+after_fp/ns3k/ariane136
+  cugr     ov        0  WL     2594466  vias    961280     2.34s  (maze 0.00s, 0.4 GB)
+  instantgr ov      101  WL     2575015  vias   1066844     2.26s  (maze 0.00s, 0.5 GB)
+after_fp/ns3k/black_parrot
+  cugr     ov        0  WL     2345762  vias    769823     3.60s  (maze 0.07s, 0.3 GB)
+  instantgr ov      282  WL     2344430  vias    840718     3.46s  (maze 0.00s, 0.4 GB)
+after_fp/ns3k/bp_multi_top
+  cugr     ov        0  WL     1520180  vias    481685     1.90s  (maze 0.00s, 0.2 GB)
+  instantgr ov      186  WL     1521712  vias    519289     2.25s  (maze 0.00s, 0.3 GB)
+after_fp/ns3k/dynamic_node
+  cugr     ov        0  WL      155959  vias     65250     0.54s  (maze 0.00s, 0.0 GB)
+  instantgr ov        2  WL      155374  vias     69659     0.39s  (maze 0.00s, 0.0 GB)
+after_fp/ns3k/ethmac
+  cugr     ov        0  WL      492393  vias    258103     0.40s  (maze 0.00s, 0.1 GB)
+  instantgr ov        0  WL      491760  vias    265178     0.49s  (maze 0.00s, 0.1 GB)
+after_fp/ns3k/gcd
+  cugr     ov        0  WL        2103  vias      1422     0.15s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL        2103  vias      1435     0.04s  (maze 0.00s, 0.0 GB)
+after_fp/ns3k/jpeg
+  cugr     ov        0  WL      468275  vias    265537     0.58s  (maze 0.00s, 0.1 GB)
+  instantgr ov        0  WL      467029  vias    274204     0.36s  (maze 0.00s, 0.1 GB)
+after_fp/ns3k/riscv32i
+  cugr     ov        0  WL      106987  vias     47617     0.29s  (maze 0.00s, 0.0 GB)
+  instantgr ov        4  WL      106734  vias     51985     0.34s  (maze 0.00s, 0.0 GB)
+after_fp/ns3k/serv
+  cugr     ov        0  WL        8598  vias      5170     0.19s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL        8598  vias      5260     0.22s  (maze 0.00s, 0.0 GB)
+after_fp/ns3k/swerv
+  cugr     ov        0  WL     1551533  vias    587559     2.94s  (maze 0.00s, 0.2 GB)
+  instantgr ov      778  WL     1535495  vias    686432     3.37s  (maze 0.00s, 0.3 GB)
+after_fp/ns3k/swerv_wrapper
+  cugr     ov        0  WL     1843182  vias    625664     2.66s  (maze 0.03s, 0.2 GB)
+  instantgr ov      831  WL     1826899  vias    739165     4.02s  (maze 0.00s, 0.4 GB)
+after_fp/ns3k/tinyRocket
+  cugr     ov        0  WL      313984  vias    146185     0.38s  (maze 0.00s, 0.1 GB)
+  instantgr ov        0  WL      312060  vias    157620     0.37s  (maze 0.00s, 0.1 GB)
+after_fp/orfs_asap7/aes
+  cugr     ov        0  WL       66051  vias     68473     0.48s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       65663  vias     82645     0.35s  (maze 0.00s, 0.0 GB)
+after_fp/orfs_asap7/coralnpu
+  cugr     ov        0  WL     1518794  vias    964548     5.43s  (maze 1.56s, 0.3 GB)
+  instantgr ov     5958  WL     1519247  vias   1223449     5.95s  (maze 0.00s, 1.0 GB)
+after_fp/orfs_asap7/cva6
+  cugr     ov        0  WL      689931  vias    593493     1.35s  (maze 0.01s, 0.2 GB)
+  instantgr ov     1339  WL      687068  vias    722791     2.23s  (maze 0.00s, 0.3 GB)
+after_fp/orfs_asap7/dynamic_node
+  cugr     ov        0  WL       66300  vias     65072     0.46s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       65888  vias     75965     0.25s  (maze 0.00s, 0.0 GB)
+after_fp/orfs_asap7/ethmac
+  cugr     ov        0  WL      240089  vias    254038     0.74s  (maze 0.00s, 0.1 GB)
+  instantgr ov        0  WL      239736  vias    297608     0.53s  (maze 0.00s, 0.1 GB)
+after_fp/orfs_asap7/gcd
+  cugr     ov        0  WL        1093  vias      1601     0.15s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL        1093  vias      1785     0.03s  (maze 0.00s, 0.0 GB)
+after_fp/orfs_asap7/gcd-ccs
+  cugr     ov        0  WL        1144  vias      1602     0.15s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL        1144  vias      1765     0.03s  (maze 0.00s, 0.0 GB)
+after_fp/orfs_asap7/jpeg
+  cugr     ov        0  WL      200306  vias    226407     0.68s  (maze 0.00s, 0.1 GB)
+  instantgr ov        0  WL      200147  vias    256181     0.37s  (maze 0.00s, 0.1 GB)
+after_fp/orfs_asap7/jpeg_x20
+  cugr     ov        0  WL     9435091  vias   5870437    57.61s  (maze 32.56s, 2.0 GB)
+  instantgr ov    63393  WL     9257566  vias   7371908    32.05s  (maze 0.00s, 8.2 GB)
+after_fp/orfs_asap7/mock-alu
+  cugr     ov        0  WL       58417  vias     57132     0.57s  (maze 0.00s, 0.0 GB)
+  instantgr ov        8  WL       57877  vias     70782     0.28s  (maze 0.00s, 0.0 GB)
+after_fp/orfs_asap7/picorv32
+  cugr     ov        0  WL       90944  vias     90235     0.32s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       90885  vias    103023     0.24s  (maze 0.00s, 0.0 GB)
+after_fp/orfs_asap7/riscv32i
+  cugr     ov        0  WL       66159  vias     53409     0.36s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL       65958  vias     62355     0.32s  (maze 0.00s, 0.0 GB)
+after_fp/orfs_asap7/riscv32i-mock-sram
+  cugr     ov        0  WL       63932  vias     54841     0.53s  (maze 0.00s, 0.0 GB)
+  instantgr ov       51  WL       63643  vias     66194     0.34s  (maze 0.00s, 0.0 GB)
+after_fp/orfs_asap7/swerv
+  cugr     ov        0  WL      816499  vias    570189     1.35s  (maze 0.00s, 0.2 GB)
+  instantgr ov       30  WL      816259  vias    699296     2.04s  (maze 0.00s, 0.3 GB)
+after_fp/orfs_asap7/tpu
+  cugr     ov        0  WL      150343  vias    204864     0.48s  (maze 0.00s, 0.1 GB)
+  instantgr ov        0  WL      150306  vias    223393     0.45s  (maze 0.00s, 0.1 GB)
+after_fp/orfs_nangate45/cva6
+  cugr     ov        0  WL     2297952  vias    539150     1.84s  (maze 0.06s, 0.2 GB)
+  instantgr ov     2204  WL     2305678  vias    681657     1.93s  (maze 0.00s, 0.3 GB)
+after_fp/orfs_nangate45/gcd
+  cugr     ov        0  WL        5594  vias      2365     0.20s  (maze 0.00s, 0.0 GB)
+  instantgr ov        0  WL        5580  vias      2945     0.17s  (maze 0.00s, 0.0 GB)
+after_fp/orfs_nangate45/ibex
+  cugr     ov        0  WL      335661  vias     80610     0.57s  (maze 0.00s, 0.0 GB)
+  instantgr ov       91  WL      333615  vias    101991     0.43s  (maze 0.00s, 0.0 GB)
+after_fp/orfs_nangate45/jpeg
+  cugr     ov        0  WL      742405  vias    236298     1.06s  (maze 0.00s, 0.1 GB)
+  instantgr ov      134  WL      738047  vias    294443     1.29s  (maze 0.00s, 0.1 GB)
+after_fp/orfs_nangate45/picorv32
+  cugr     ov        0  WL      323209  vias     83291     0.50s  (maze 0.00s, 0.0 GB)
+  instantgr ov       57  WL      321497  vias    104462     0.68s  (maze 0.00s, 0.0 GB)
+after_fp/orfs_nangate45/swerv
+  cugr     ov        0  WL     2729946  vias    537865     7.33s  (maze 2.79s, 0.2 GB)
+  instantgr ov    15899  WL     2691255  vias    667346     2.58s  (maze 0.00s, 0.4 GB)
+after_fp/orfs_nangate45/tinyRocket
+  cugr     ov        0  WL      640366  vias    143840     0.84s  (maze 0.00s, 0.0 GB)
+  instantgr ov      238  WL      642640  vias    181722     0.68s  (maze 0.00s, 0.1 GB)
+after_fp/orfs_nangate45/tpu
+  cugr     ov        0  WL      565568  vias    195748     0.54s  (maze 0.00s, 0.1 GB)
+  instantgr ov        0  WL      564744  vias    237435     0.27s  (maze 0.00s, 0.1 GB)
