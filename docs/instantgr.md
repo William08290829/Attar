@@ -146,6 +146,35 @@ As `d.global_route()`'s (`wirelength_um`, `vias`, `nets_routed`, `overflow_2d`, 
 - `dag_regions`, `dag_shifts`, `dag_nets_shifted`; `flt_changes` (legs that change their layer); `tree_nodes`;
   `cost`; `engine` (`'instantgr'`).
 
+## Results
+
+`engine='instantgr'` with default arguments on 93 zoo designs (`after_fp`). The placement is the design's own where it
+has one (ICCAD 2025, ISPD 2018 / 2019 / 2024), the ORFS reference placement (ORFS asap7, nangate45), else
+`d.place()` with its defaults (ISPD 2015, NS3K). NVIDIA RTX PRO 6000 Blackwell; time is the whole `global_route` call
+(capacities and trees included), the second of two runs for designs under 400k nets; in parentheses its pattern and
+DAG stages. Overflow is the 3D overflow after the pattern routing and at the end (after the DAG routing).
+
+| suite | designs | nets | overflow 0 | overflow 3D, after pattern -> end | vias | WL um | time total s (pattern / DAG) |
+|---|---|---|---|---|---|---|---|
+| ispd2015 | 18 | 3,260,531 | 0 | 1,841,630 -> 600,220 (-67.4%) | 19,393,854 | 117,597,950 | 125.6 (27.0 / 78.7) |
+| iccad2025 | 13 | 844,773 | 8 | 224,716 -> 32,419 (-85.6%) | 7,576,337 | 9,858,792 | 29.1 (8.0 / 14.7) |
+| ispd2018 | 10 | 1,049,772 | 8 | 57,697 -> 10 (-99.9%) | 9,568,721 | 45,913,354 | 34.5 (9.5 / 7.8) |
+| ispd2019 | 10 | 3,132,209 | 5 | 436,737 -> 240,548 (-44.9%) | 26,667,844 | 124,562,450 | 85.3 (23.2 / 11.3) |
+| ispd2024 | 5 | 1,336,622 | 1 | 284,666 -> 13,059 (-95.4%) | 7,622,503 | 51,139,557 | 18.4 (6.0 / 4.7) |
+| ns3k | 14 | 1,059,554 | 5 | 29,583 -> 2,364 (-92.0%) | 5,774,428 | 13,888,560 | 20.1 (7.2 / 8.7) |
+| orfs_asap7 | 15 | 1,699,220 | 9 | 146,098 -> 70,779 (-51.6%) | 11,259,140 | 13,282,480 | 45.5 (5.4 / 32.8) |
+| orfs_nangate45 | 8 | 421,995 | 2 | 27,770 -> 18,623 (-32.9%) | 2,272,001 | 7,603,056 | 8.0 (2.6 / 4.2) |
+| **all** | 93 | 12,804,676 | 38 | 3,048,897 -> 978,022 (-67.9%) | 90,134,828 | 383,846,199 | 366.5 (88.9 / 162.9) |
+
+- **Overflow.** The DAG stage lowers the overflow after pattern routing by 68% in total and raises it on no design;
+  21 designs have none after pattern routing, 38 end at 0. With one pass and no maze stage, overflow is left on the
+  congested designs, above all ISPD 2015 and ISPD 2019.
+- **Time.** 367 s for the 93 designs (12.8M nets): the DAG stage 44%, the pattern stage 24%, the rest the
+  capacities, the trees and the routes' output.
+- **Layer changes.** The DAG stage's flexible layer transitions change the layer of 884,634 legs in all.
+
+Per design: `experiments/instantgr/summary.md` (from `results_tcad.jsonl`; `bench.py`, `summarize.py`).
+
 ## Implementation
 
 The engine is the package `attar.algo.instantgr` (`attar/algo/instantgr/`); its `__init__.py` exports `global_route`.

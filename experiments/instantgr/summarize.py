@@ -1,40 +1,47 @@
 #!/usr/bin/env python3
-"""summary.md: instantgr against cugr, per suite a table of every design (overflow, vias, WL, time) and its totals,
-and one table of the suites' totals.
-Both engines from results_tcad.jsonl (instantgr as InstantGR 2.0, after the upstream 1.2.0 merge; bench.py, then
-bench.py --suites). The earlier version (InstantGR 1.0's flow plus CUGR 2.0's maze stage) is in results.jsonl,
+"""summary.md: instantgr's results, per suite a table of every design (overflow after each stage, vias, WL, time,
+batches, layer changes) and its totals, and one table of the suites' totals.
+From results_tcad.jsonl (instantgr as InstantGR 2.0, after the upstream 1.2.0 merge; bench.py, then bench.py --suites).
+The earlier version (InstantGR 1.0's flow plus CUGR 2.0's maze stage) is in results.jsonl,
 results_instantgr_fast.jsonl and results_zoo.jsonl.
 usage: summarize.py > summary.md"""
 import json
-import math
 import os
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SOURCES = [('results_tcad.jsonl', 'cugr', 'cugr'), ('results_tcad.jsonl', 'instantgr', 'instantgr')]
+SOURCE = 'results_tcad.jsonl'
 SUITES = ['ispd2015', 'iccad2025', 'ispd2018', 'ispd2019', 'ispd2024', 'ns3k', 'orfs_asap7', 'orfs_nangate45']
 PLACEMENT = {'design': "the design's own", 'place': 'd.place()', 'reference': "the 'reference' snapshot"}
 fmt = '{:,}'.format
 
 
-def gm(v):
-    return math.exp(sum(map(math.log, v)) / len(v))
-
-
 def load():
     R = {}
-    for f, eng, name in SOURCES:
-        for line in open(os.path.join(HERE, f)):
-            r = json.loads(line)
-            if r['engine'] == eng and 'error' not in r:
-                R[(r['design'], name)] = r          # the last record of a pair counts
+    for line in open(os.path.join(HERE, SOURCE)):
+        r = json.loads(line)
+        if r['engine'] == 'instantgr' and 'error' not in r:
+            R[r['design']] = r                      # the last record of a design counts
     return R
+
+
+def ov(a, b):
+    """Overflow after the pattern routing -> at the end, and the change (-99.9% at most while some is left)."""
+    p = 100 * (b / a - 1) if a else None
+    return '%s -> %s (%s)' % (fmt(int(a)), fmt(int(b)), '-' if p is None else '%+.1f%%' % (max(p, -99.9) if b else p))
+
+
+def totals(rs):
+    S = lambda k: sum(r[k] for r in rs)  # noqa: E731
+    return dict(n=len(rs), nets=S('nets'), zero=sum(r['overflow_3d'] == 0 for r in rs), ov0=S('overflow_initial'),
+                ov=S('overflow_3d'), vias=S('vias'), wl=S('wirelength_um'), wall=S('wall'), t2d=S('seconds_2d'),
+                trrr=S('seconds_rrr'), flt=S('flt_changes'))
 
 
 def main():
     R = load()
     suites = defaultdict(list)
-    for d in sorted({d for d, _ in R if (d, 'cugr') in R and (d, 'instantgr') in R}, key=lambda d: R[(d, 'cugr')]['nets']):
+    for d in sorted(R, key=lambda d: R[d]['nets']):
         suites[d.split('/')[1]].append(d)
     gpu = R[next(iter(R))]['gpu']
     tot, body = [], []
@@ -42,51 +49,38 @@ def main():
         ds = suites.get(s, [])
         if not ds:
             continue
-        c = [R[(d, 'cugr')] for d in ds]
-        i = [R[(d, 'instantgr')] for d in ds]
-        pl = sorted({R[(d, 'cugr')].get('placement', 'place') for d in ds})
+        rs = [R[d] for d in ds]
+        pl = sorted({r.get('placement', 'place') for r in rs})
         body.append('\n## %s (%d designs; placement: %s)\n' % (s, len(ds), ', '.join(PLACEMENT.get(p, p) for p in pl)))
-        body.append('| design | nets | overflow cugr / instantgr | vias cugr / instantgr | WL um cugr / instantgr | time s cugr / instantgr |')
-        body.append('|---|---|---|---|---|---|')
-        for d, a, b in zip(ds, c, i):
-            body.append('| %s | %s | %s / %s | %s / %s (%+.1f%%) | %s / %s (%+.2f%%) | %.2f / %.2f |' % (
-                d.split('/', 2)[2], fmt(a['nets']), fmt(int(a['overflow_3d'])), fmt(int(b['overflow_3d'])),
-                fmt(a['vias']), fmt(b['vias']), 100 * (b['vias'] / a['vias'] - 1),
-                fmt(a['wirelength_um']), fmt(b['wirelength_um']), 100 * (b['wirelength_um'] / a['wirelength_um'] - 1),
-                a['wall'], b['wall']))
-        S = lambda rs, k: sum(r[k] for r in rs)  # noqa: E731
-        body.append('| **all** | %s | %s / %s | %s / %s (%+.1f%%) | %s / %s (%+.2f%%) | %.2f / %.2f |' % (
-            fmt(S(c, 'nets')), fmt(int(S(c, 'overflow_3d'))), fmt(int(S(i, 'overflow_3d'))),
-            fmt(S(c, 'vias')), fmt(S(i, 'vias')), 100 * (S(i, 'vias') / S(c, 'vias') - 1),
-            fmt(S(c, 'wirelength_um')), fmt(S(i, 'wirelength_um')), 100 * (S(i, 'wirelength_um') / S(c, 'wirelength_um') - 1),
-            S(c, 'wall'), S(i, 'wall')))
-        row =(s, len(ds), sum(r['overflow_3d'] == 0 for r in c), sum(r['overflow_3d'] == 0 for r in i),
-               sum(int(r['overflow_3d']) for r in c), sum(int(r['overflow_3d']) for r in i),
-               100 * (gm([b['vias'] / a['vias'] for a, b in zip(c, i)]) - 1),
-               100 * (gm([b['wirelength_um'] / a['wirelength_um'] for a, b in zip(c, i)]) - 1),
-               gm([b['wall'] / a['wall'] for a, b in zip(c, i)]), sum(r['wall'] for r in c), sum(r['wall'] for r in i))
-        tot.append((row, c, i))
-        body.append('\n**%s:** overflow 0 cugr / instantgr %d / %d; overflow total %s / %s; instantgr vias %+.1f%%, '
-                    'WL %+.2f%%, time %.2fx (geomean); time total %.1f / %.1f s' % ((s,) + row[2:4] + (fmt(row[4]), fmt(row[5])) + row[6:]))
-    print('# instantgr against cugr\n')
-    print("engine='instantgr' (InstantGR 2.0's flow, default arguments) against engine='cugr' "
-          '(default arguments), %s, the last of two runs under 400k nets (one above). Overflow is the 3D overflow at '
-          'the end; vias, WL and time of instantgr are against cugr (per design; per suite the geomean, except in the all '
-          "row of a suite's table: its sums and the sums' ratios). Generated by "
-          'summarize.py from results_tcad.jsonl (bench.py: ISPD 2015; bench.py --suites: the zoo suites).\n' % gpu)
-    print('| suite | designs | overflow 0 cugr / instantgr | overflow total cugr / instantgr | vias | WL | time (geomean) | time total s cugr / instantgr |')
-    print('|---|---|---|---|---|---|---|---|')
-    for row, _, _ in tot:
-        print('| %s | %d | %d / %d | %s / %s | %+.1f%% | %+.2f%% | %.2fx | %.1f / %.1f |'
-              % (row[:4] + (fmt(row[4]), fmt(row[5])) + row[6:]))
-    c = [r for _, a, _ in tot for r in a]
-    i = [r for _, _, b in tot for r in b]
-    print('| **all** | %d | %d / %d | %s / %s | %+.1f%% | %+.2f%% | %.2fx | %.1f / %.1f |' % (
-        len(c), sum(r['overflow_3d'] == 0 for r in c), sum(r['overflow_3d'] == 0 for r in i),
-        fmt(sum(int(r['overflow_3d']) for r in c)), fmt(sum(int(r['overflow_3d']) for r in i)),
-        100 * (gm([b['vias'] / a['vias'] for a, b in zip(c, i)]) - 1),
-        100 * (gm([b['wirelength_um'] / a['wirelength_um'] for a, b in zip(c, i)]) - 1),
-        gm([b['wall'] / a['wall'] for a, b in zip(c, i)]), sum(r['wall'] for r in c), sum(r['wall'] for r in i)))
+        body.append('| design | nets | overflow 3D, after pattern -> end | vias | WL um | time s (pattern / DAG) '
+                    '| batches (pattern / DAG) | layer changes |')
+        body.append('|---|---|---|---|---|---|---|---|')
+        for d, r in zip(ds, rs):
+            body.append('| %s | %s | %s | %s | %s | %.2f (%.2f / %.2f) | %d / %d | %s |' % (
+                d.split('/', 2)[2], fmt(r['nets']), ov(r['overflow_initial'], r['overflow_3d']), fmt(r['vias']),
+                fmt(r['wirelength_um']), r['wall'], r['seconds_2d'], r['seconds_rrr'], r['batches_pattern'],
+                r['batches_dag'], fmt(r['flt_changes'])))
+        t = totals(rs)
+        body.append('| **all** | %s | %s | %s | %s | %.2f (%.2f / %.2f) | | %s |' % (
+            fmt(t['nets']), ov(t['ov0'], t['ov']), fmt(t['vias']), fmt(t['wl']), t['wall'], t['t2d'], t['trrr'],
+            fmt(t['flt'])))
+        tot.append((s, t))
+    print('# instantgr results\n')
+    print("engine='instantgr' (InstantGR 2.0's flow, default arguments), %s, the last of two runs under 400k nets (one "
+          'above). Overflow is the 3D overflow after the pattern routing and at the end (after the DAG routing); time '
+          'is the whole global_route call (capacities and trees included), in parentheses its pattern and DAG stages; '
+          "layer changes are the DAG stage's flexible layer transitions. Generated by summarize.py from "
+          'results_tcad.jsonl (bench.py: ISPD 2015; bench.py --suites: the zoo suites).\n' % gpu)
+    print('| suite | designs | nets | overflow 0 | overflow 3D, after pattern -> end | vias | WL um | time total s '
+          '(pattern / DAG) | layer changes |')
+    print('|---|---|---|---|---|---|---|---|---|')
+    row = '| %s | %d | %s | %d | %s | %s | %s | %.1f (%.1f / %.1f) | %s |'
+    for s, t in tot:
+        print(row % (s, t['n'], fmt(t['nets']), t['zero'], ov(t['ov0'], t['ov']), fmt(t['vias']), fmt(t['wl']),
+                     t['wall'], t['t2d'], t['trrr'], fmt(t['flt'])))
+    t = totals([R[d] for s in SUITES for d in suites.get(s, [])])
+    print(row % ('**all**', t['n'], fmt(t['nets']), t['zero'], ov(t['ov0'], t['ov']), fmt(t['vias']), fmt(t['wl']),
+                 t['wall'], t['t2d'], t['trrr'], fmt(t['flt'])))
     print('\n'.join(body))
 
 
