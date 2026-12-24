@@ -141,7 +141,7 @@ class DagDPTest(unittest.TestCase):
         DAG whose objective is that cost."""
         rng = np.random.default_rng(7)
         checked = shifted = 0
-        for it in range(60):
+        for _ in range(60):
             nx, ny, L = 9, 9, 4
             G = _grid(rng, nx, ny, L)
             n = int(rng.integers(3, 7))
@@ -427,7 +427,7 @@ class SplitTest(unittest.TestCase):
         than k pins only below a pin (k pins or more under it, none cut)."""
         from attar.algo.instantgr.flow import _split
         rng = np.random.default_rng(8)
-        for it in range(40):
+        for _ in range(40):
             E, k = int(rng.integers(1, 6)), int(rng.integers(2, 6))
             T = {q: [] for q in ('net', 'x', 'y', 'fl', 'fh', 'parent', 'depth')}
             for e in range(E):

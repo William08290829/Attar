@@ -79,7 +79,7 @@ def change_points(G, px, py, cx, cy, typ, mid, l1, f1, l2, f2):
     from ..cugr import _geometry
     legs, _ = _geometry(px, py, cx, cy, typ, mid)
     p1, p2 = legs[0][2].clone(), legs[1][2].clone()
-    for k, (lg, ls, la, out) in enumerate(((legs[0], l1, f1, p1), (legs[1], l2, f2, p2))):
+    for lg, ls, la, out in ((legs[0], l1, f1, p1), (legs[1], l2, f2, p2)):
         m = torch.nonzero(ls != la).flatten()
         if len(m):
             hz, line, a, b = (v[m] for v in lg)

@@ -116,7 +116,7 @@ class Dag:
             s_r.append(greg[d][mp]); s_v.append(perp[d][mp])
             rp, rc = greg[d][p], greg[d][c]
             dif = rp != rc
-            for a, b, ra in ((p, c, rp), (c, p, rc)):           # a in a region, b its neighbor outside it
+            for b, ra in ((c, rp), (p, rc)):                    # ra: the region of b's neighbor, b outside it
                 mm = dif & (ra >= 0)
                 s_r.append(ra[mm]); s_v.append(perp[d][b[mm]])
                 lo.scatter_reduce_(0, ra[mm], along[d][b[mm]], 'amin')
